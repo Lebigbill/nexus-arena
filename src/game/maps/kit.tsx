@@ -41,13 +41,20 @@ export function slabBetween(p1: THREE.Vector3, p2: THREE.Vector3) {
   const quat = new THREE.Quaternion().setFromEuler(euler);
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(quat);
   const mid = p1.clone().add(p2).multiplyScalar(0.5).addScaledVector(up, -0.15);
-  return { mid, quat, euler, length };
+  // Rallonge de la dalle : uniquement côté bas, où elle disparaît sous le sol (jamais côté haut).
+  const ext = Math.abs(dir.y) > 0.05 ? 0.4 : 0;
+  const lowSign = p1.y <= p2.y ? -1 : 1; // -1 : le bas est côté p1
+  const along = dir.clone().normalize();
+  const slabMid = mid.clone().addScaledVector(along, (lowSign * ext) / 2);
+  return { mid, quat, euler, length, ext, slabMid };
 }
 
 export const hash = (i: number, j = 0) => {
   const x = Math.sin(i * 127.1 + j * 311.7) * 43758.5453;
   return x - Math.floor(x);
 };
+
+export const RAMP_OVERLAP = 0.05;
 
 export function rampGeometry(a: Block, b: Block) {
   const dx = b.x - a.x;
@@ -56,8 +63,10 @@ export function rampGeometry(a: Block, b: Block) {
   const ux = dx / len;
   const uz = dz / len;
   const edge = (bl: Block, sx: number, sz: number) => Math.min(bl.w / 2 / Math.max(Math.abs(sx), 1e-4), bl.d / 2 / Math.max(Math.abs(sz), 1e-4));
-  const ta = edge(a, ux, uz) - 0.8;
-  const tb = edge(b, -ux, -uz) - 0.8;
+  // Les extrémités s'arrêtent au bord des blocs (5 cm de recouvrement pour éviter une fente) :
+  // une rampe ne doit jamais s'enfoncer dans une plateforme ni dépasser de sa surface.
+  const ta = edge(a, ux, uz) - RAMP_OVERLAP;
+  const tb = edge(b, -ux, -uz) - RAMP_OVERLAP;
   const p1 = new THREE.Vector3(a.x + ux * ta, a.top + 0.02, a.z + uz * ta);
   const p2 = new THREE.Vector3(b.x - ux * tb, b.top + 0.02, b.z - uz * tb);
   const dir = p2.clone().sub(p1);
@@ -185,22 +194,32 @@ export function Blocks({ blocks, material, edgeGlow = true, castShadow = true }:
 export function Ramps({ blocks, ramps, color = '#2a2f45', accent = '#00f0ff' }: { blocks: Block[]; ramps: Ramp[]; color?: string; accent?: string }) {
   const geoms = useMemo(() => ramps.map((r) => {
     const e = rampEnds(blocks, r);
-    return { ...slabBetween(e.p1, e.p2), w: e.w };
+    const g = slabBetween(e.p1, e.p2);
+    // positions locales (le groupe est centré sur mid)
+    const slabOffset = g.slabMid.clone().sub(g.mid).applyQuaternion(g.quat.clone().invert());
+    return { ...g, w: e.w, slabOffset };
   }), [blocks, ramps]);
+  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color, metalness: 0.75, roughness: 0.32 }), [color]);
+  const trim = useMemo(() => new THREE.MeshStandardMaterial({ color: '#15151c', metalness: 0.9, roughness: 0.25 }), []);
   return (
     <>
       {geoms.map((g, i) => (
         <group key={i} position={g.mid} quaternion={g.quat}>
-          <CuboidCollider args={[g.w / 2, 0.15, g.length / 2 + 0.6]} />
-          <mesh receiveShadow castShadow>
-            <boxGeometry args={[g.w, 0.3, g.length + 1.2]} />
-            <meshStandardMaterial color={color} metalness={0.7} roughness={0.35} />
+          <CuboidCollider args={[g.w / 2, 0.15, g.length / 2]} />
+          <mesh material={mat} position={g.slabOffset} receiveShadow castShadow>
+            <boxGeometry args={[g.w, 0.3, g.length + g.ext]} />
           </mesh>
           {[-1, 1].map((s) => (
-            <mesh key={s} position={[(s * g.w) / 2, 0.2, 0]}>
-              <boxGeometry args={[0.06, 0.06, g.length + 1.2]} />
-              <meshBasicMaterial color={accent} toneMapped={false} />
-            </mesh>
+            <group key={s}>
+              {/* bordure métallique + liseré néon, limités à la longueur utile de la rampe */}
+              <mesh material={trim} position={[(s * (g.w / 2 - 0.06)), 0.18, 0]}>
+                <boxGeometry args={[0.12, 0.06, g.length - 0.1]} />
+              </mesh>
+              <mesh position={[(s * (g.w / 2 - 0.06)), 0.215, 0]}>
+                <boxGeometry args={[0.04, 0.012, g.length - 0.1]} />
+                <meshBasicMaterial color={accent} toneMapped={false} />
+              </mesh>
+            </group>
           ))}
         </group>
       ))}
@@ -208,7 +227,6 @@ export function Ramps({ blocks, ramps, color = '#2a2f45', accent = '#00f0ff' }: 
   );
 }
 
-/** Mur simple avec collision (décor bloquant). */
 export function Wall({ pos, size, rotY = 0, material }: { pos: Vec3; size: Vec3; rotY?: number; material: THREE.Material }) {
   return (
     <group position={pos} rotation={[0, rotY, 0]}>

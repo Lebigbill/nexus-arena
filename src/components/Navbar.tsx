@@ -10,6 +10,7 @@ const LINKS = [
   { href: '/', label: 'Accueil' },
   { href: '/play', label: 'Jouer' },
   { href: '/arsenal', label: 'Arsenal' },
+  { href: '/pass', label: 'Pass' },
   { href: '/profile', label: 'Profil' },
   { href: '/leaderboard', label: 'Classement' },
   { href: '/options', label: 'Options' },

@@ -496,3 +496,112 @@ revoke execute on function public.claim_lobby_host(uuid) from public, anon;
 revoke execute on function public.find_lobby_by_code(text) from public, anon;
 grant execute on function public.claim_lobby_host(uuid) to authenticated;
 grant execute on function public.find_lobby_by_code(text) to authenticated;
+
+-- =====================================================================
+-- 13. PASS DE COMBAT (généré par scripts/battlepass-sql.ts — ne pas éditer à la main)
+--     Palier = 1 + floor(xp / 600), plafonné à 50.
+--     Les cosmétiques équipés sont stockés dans profiles.cosmetics (jsonb) ;
+--     un trigger refuse tout objet inconnu ou non débloqué.
+-- =====================================================================
+create table if not exists public.battlepass_rewards (
+  id text primary key,
+  kind text not null check (kind in ('armor','weapon','trail','title','banner')),
+  tier integer not null check (tier between 0 and 50),
+  rarity text not null
+);
+alter table public.battlepass_rewards enable row level security;
+drop policy if exists "battlepass_read" on public.battlepass_rewards;
+create policy "battlepass_read" on public.battlepass_rewards for select using (true);
+
+insert into public.battlepass_rewards (id, kind, tier, rarity) values
+  ('armor_std', 'armor', 0, 'common'),
+  ('wpn_std', 'weapon', 0, 'common'),
+  ('trail_std', 'trail', 0, 'common'),
+  ('title_std', 'title', 0, 'common'),
+  ('banner_std', 'banner', 0, 'common'),
+  ('banner_grid', 'banner', 1, 'common'),
+  ('wpn_brushed', 'weapon', 2, 'common'),
+  ('trail_amber', 'trail', 3, 'common'),
+  ('title_roofrunner', 'title', 4, 'common'),
+  ('armor_urban', 'armor', 5, 'rare'),
+  ('wpn_nightcamo', 'weapon', 6, 'rare'),
+  ('banner_acidrain', 'banner', 7, 'rare'),
+  ('trail_emerald', 'trail', 8, 'rare'),
+  ('title_keplerghost', 'title', 9, 'rare'),
+  ('armor_chrome', 'armor', 10, 'epic'),
+  ('wpn_carbon', 'weapon', 11, 'rare'),
+  ('trail_violet', 'trail', 12, 'rare'),
+  ('banner_marsdawn', 'banner', 13, 'rare'),
+  ('title_corebreaker', 'title', 14, 'rare'),
+  ('armor_samurai', 'armor', 15, 'epic'),
+  ('wpn_damascus', 'weapon', 16, 'epic'),
+  ('trail_helix', 'trail', 17, 'epic'),
+  ('banner_synthwave', 'banner', 18, 'epic'),
+  ('title_bounty', 'title', 19, 'epic'),
+  ('armor_arctic', 'armor', 20, 'epic'),
+  ('wpn_rosegold', 'weapon', 21, 'epic'),
+  ('trail_solar', 'trail', 22, 'epic'),
+  ('banner_orbit', 'banner', 23, 'epic'),
+  ('title_untouchable', 'title', 24, 'epic'),
+  ('armor_venom', 'armor', 25, 'legendary'),
+  ('wpn_hex', 'weapon', 26, 'epic'),
+  ('trail_ice', 'trail', 27, 'epic'),
+  ('banner_tokyo', 'banner', 28, 'epic'),
+  ('title_sandstorm', 'title', 29, 'epic'),
+  ('armor_goldtitan', 'armor', 30, 'legendary'),
+  ('wpn_circuit', 'weapon', 31, 'legendary'),
+  ('trail_blood', 'trail', 32, 'legendary'),
+  ('banner_reactor', 'banner', 33, 'legendary'),
+  ('title_apex', 'title', 34, 'legendary'),
+  ('armor_void', 'armor', 35, 'legendary'),
+  ('wpn_obsidian', 'weapon', 36, 'legendary'),
+  ('trail_aurora', 'trail', 37, 'legendary'),
+  ('banner_glitch', 'banner', 38, 'legendary'),
+  ('title_ghostprotocol', 'title', 39, 'legendary'),
+  ('armor_neonronin', 'armor', 40, 'legendary'),
+  ('wpn_plasmaglass', 'weapon', 41, 'legendary'),
+  ('trail_thunder', 'trail', 42, 'legendary'),
+  ('banner_kepler', 'banner', 43, 'legendary'),
+  ('title_warlord', 'title', 44, 'legendary'),
+  ('armor_prism', 'armor', 45, 'mythic'),
+  ('wpn_singularity', 'weapon', 46, 'mythic'),
+  ('trail_prism', 'trail', 47, 'mythic'),
+  ('banner_horizon', 'banner', 48, 'mythic'),
+  ('title_legend', 'title', 49, 'mythic'),
+  ('armor_nexus', 'armor', 50, 'mythic')
+on conflict (id) do update set kind = excluded.kind, tier = excluded.tier, rarity = excluded.rarity;
+
+alter table public.profiles add column if not exists cosmetics jsonb not null default '{}'::jsonb;
+
+create or replace function public.battlepass_tier(p_xp integer)
+returns integer language sql immutable set search_path = public as $$
+  select least(50, 1 + floor(greatest(coalesce(p_xp, 0), 0) / 600.0)::integer);
+$$;
+
+create or replace function public.validate_profile_cosmetics()
+returns trigger language plpgsql set search_path = public as $$
+declare
+  k text;
+  v text;
+  r record;
+  tier integer := public.battlepass_tier(new.xp);
+begin
+  if new.cosmetics is null or jsonb_typeof(new.cosmetics) <> 'object' then
+    new.cosmetics := '{}'::jsonb;
+    return new;
+  end if;
+  for k, v in select key, value #>> '{}' from jsonb_each(new.cosmetics) loop
+    select * into r from public.battlepass_rewards where id = v;
+    if not found or r.kind <> k then
+      raise exception 'cosmétique inconnu : %', v using errcode = '22023';
+    end if;
+    if r.tier > tier then
+      raise exception 'cosmétique non débloqué : % (palier %)', v, r.tier using errcode = '42501';
+    end if;
+  end loop;
+  return new;
+end $$;
+drop trigger if exists profiles_cosmetics on public.profiles;
+create trigger profiles_cosmetics before insert or update of cosmetics on public.profiles
+  for each row execute function public.validate_profile_cosmetics();
+revoke execute on function public.validate_profile_cosmetics() from public, anon, authenticated;

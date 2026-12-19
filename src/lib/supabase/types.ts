@@ -8,6 +8,8 @@ export interface Profile {
   level: number;
   rank: Rank;
   created_at: string;
+  /** Cosmétiques du pass de combat équipés (identifiants). */
+  cosmetics?: Partial<Record<'armor' | 'weapon' | 'trail' | 'title' | 'banner', string>>;
 }
 
 export interface PlayerStats {

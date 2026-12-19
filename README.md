@@ -119,6 +119,33 @@ Sans cette étape, le lien de confirmation d'email renverrait vers `localhost`.
 | Joueurs qui « sautent » ou se déconnectent dans les salles pleines | quota Realtime du plan gratuit atteint (voir *Multijoueur → Quotas*) |
 | « Enregistrement impossible : function submit_match_result … does not exist » | ancien schéma : relancez `supabase/schema.sql` |
 
+## Pass de combat (Saison 1 « Néon Éternel »)
+
+- **Progression** : le palier dépend de l'XP totale du profil (600 XP par palier, 50 paliers). Chaque partie en ligne fait donc avancer le pass ; l'écran de fin affiche le palier et l'objet débloqué.
+- **55 cosmétiques** dont 50 récompenses, en 5 raretés (Commun → Mythique) :
+  - armures (couleurs, métal, néon, effets animés) ;
+  - skins d'armes à motifs générés en code (carbone, damas, camouflage, hexagones, circuits) ;
+  - traînées de tir (couleur des projectiles, rayons et arcs, visible par tous) ;
+  - titres et bannières.
+- **Page `/pass`** : aperçu 3D pour essayer n'importe quel objet, même verrouillé, et bouton « Équiper ».
+- **Côté serveur** : l'équipement est stocké dans `profiles.cosmetics`. Un trigger refuse tout objet inconnu ou non débloqué (table `battlepass_rewards`).
+- **Source unique** : la liste des objets est dans `src/lib/battlepass.ts`. Après une modification, regénérez la section SQL avec `npx tsx scripts/battlepass-sql.ts`.
+
+## Rendu et animation
+
+- **Personnages articulés** : les mouvements suivent la vitesse réelle du personnage.
+  - Foulée, flexion des genoux, roulis du bassin et rebond.
+  - Pas chassés et marche arrière : les hanches suivent la direction du déplacement, le buste reste tourné vers la visée.
+  - Poses en l'air, amorti à l'atterrissage, respiration à l'arrêt.
+  - Les bras placent les deux mains sur l'arme ; recul au tir, arme baissée en sprint, buste et tête qui suivent la visée.
+- **Vue subjective** : bras et mains gantés tiennent l'arme ; la main gauche va chercher la cellule pendant le rechargement. La caméra s'incline légèrement en pas chassé.
+- **Réalisme** (qualité moyenne et élevée) :
+  - reflets d'environnement générés pour chaque map ;
+  - relief et rugosité calculés à partir des textures ;
+  - occlusion ambiante (N8AO) ;
+  - ombres plus fines et étalonnage ACES.
+- **Rampes et passerelles** : elles s'arrêtent au bord des plateformes au lieu de s'y enfoncer. Les plateformes mobiles du Noyau font des allers-retours dans leur quart de cercle et ne croisent plus les rampes.
+
 ## Sons, effets et performances
 
 - **Audio 100 % procédural** (Web Audio, aucun fichier) : 36 effets synthétisés en code au premier lancement (~0,1 s, calculés par petits paquets pour ne pas bloquer une image), spatialisés en 3D pour les autres joueurs et les bots. Musique générée en temps réel, une ambiance par map (tempo, gamme, timbres), qui s'intensifie pendant les combats (percussions, arpèges, filtre). Volumes général / musique / effets dans **Options**, avec boutons d'écoute.

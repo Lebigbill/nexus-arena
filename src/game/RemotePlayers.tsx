@@ -1,4 +1,5 @@
 'use client';
+import { sanitizeEquipped } from '@/lib/battlepass';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CapsuleCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -44,14 +45,14 @@ function RemoteAvatar({ session, meta, team }: { session: NetSession; meta: Peer
   const nameTex = useMemo(() => nameTexture(meta.name, accent), [meta.name, accent]);
 
   useEffect(() => {
-    const e = createEntity({ id: meta.id, name: meta.name, team, isRemote: true, classId: meta.cls, weaponId: meta.wpn, defenseId: meta.def });
+    const e = createEntity({ id: meta.id, name: meta.name, team, isRemote: true, classId: meta.cls, weaponId: meta.wpn, defenseId: meta.def, cosmetics: sanitizeEquipped(meta.cos) });
     e.alive = false;
     e.position.set(0, HIDDEN_Y, 0);
     e.applyImpulse = (v) => netHooks.sendImpulse(meta.id, v);
     entities.set(meta.id, e);
     entRef.current = e;
     return () => { if (entities.get(meta.id) === e) entities.delete(meta.id); };
-  }, [meta.id, meta.name, meta.cls, meta.wpn, meta.def, team]);
+  }, [meta.id, meta.name, meta.cls, meta.wpn, meta.def, meta.cos, team]);
 
   useFrame(() => {
     const e = entRef.current;
@@ -66,7 +67,8 @@ function RemoteAvatar({ session, meta, team }: { session: NetSession; meta: Peer
     // (l'événement de mort voyage dans le même tick que l'état a=0)
     const alive = !!last && last.a === 1 && !session.isStale(peer);
     if (smp && alive) {
-      const [x, y, z, vx, vy, vz, yaw] = smp.s;
+      const [x, y, z, vx, vy, vz, yaw, pitch] = smp.s;
+      e.pitch = pitch ?? 0;
       e.position.set(x, y, z);
       e.velocity.set(vx, vy, vz);
       e.yaw = yaw;
@@ -126,7 +128,7 @@ function RemoteAvatar({ session, meta, team }: { session: NetSession; meta: Peer
       {visible && (
         <>
           <group ref={visual}>
-            <CharacterModel classId={meta.cls} weaponId={meta.wpn} accent={accent} opacity={cloaked ? 0.06 : 1} />
+            <CharacterModel classId={meta.cls} weaponId={meta.wpn} accent={team !== 'none' ? accent : undefined} opacity={cloaked ? 0.06 : 1} cosmetics={meta.cos} entityId={meta.id} />
           </group>
           <group ref={bar}>
             <sprite position={[0, 0.32, 0]} scale={[1.6, 0.3, 1]}>

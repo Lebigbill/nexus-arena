@@ -1,3 +1,4 @@
+import type { Equipped } from '@/lib/battlepass';
 import type { ClassId, DefenseId, MapId, ModeId, WeaponId } from '@/lib/game/config';
 import type { Rank } from '@/lib/supabase/types';
 
@@ -32,6 +33,8 @@ export interface PeerMeta {
   ready: boolean;
   joinedAt: number;
   phase: 'lobby' | 'playing';
+  /** Cosmétiques du pass de combat (identifiants, validés à l'affichage). */
+  cos?: Equipped;
   /** Seul l'hôte publie les réglages de la salle. */
   settings?: RoomSettings;
 }

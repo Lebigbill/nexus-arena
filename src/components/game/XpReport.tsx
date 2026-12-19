@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useMatchResult } from '@/net/matchResult';
+import { REWARDS, cosmetic, tierFromXp, tierProgress } from '@/lib/battlepass';
 import { levelFromXp, levelProgress, nextRank, rankFromLevel, RANK_STYLE } from '@/lib/progression';
 
 /** Bloc « XP gagnée » de l'écran de fin : détail, barre animée, montée de niveau / rang. */
@@ -83,6 +84,19 @@ export default function XpReport() {
             {nr && anim >= 1 && (
               <p className="mt-2 text-[11px] text-slate-500">Prochain rang : {nr.rank} au niveau {nr.level}.</p>
             )}
+            {/* pass de combat : même XP, progression par paliers */}
+            <div className="mt-3 flex items-center gap-3 rounded border border-magenta-neon/30 bg-magenta-neon/5 px-3 py-2" data-testid="pass-progress">
+              <span className="font-display text-[10px] uppercase tracking-widest text-magenta-neon">Pass</span>
+              <span className="font-display text-sm font-black">Palier {tierProgress(shown).tier}</span>
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                <div className="h-full bg-magenta-neon" style={{ width: `${Math.round(tierProgress(shown).ratio * 100)}%` }} />
+              </div>
+              {counted && anim >= 1 && tierFromXp(after) > tierFromXp(before) && (
+                <span className="animate-rise font-display text-[11px] font-bold uppercase text-magenta-neon">
+                  ★ {cosmetic(REWARDS[tierFromXp(after) - 1]?.id, REWARDS[tierFromXp(after) - 1]?.kind ?? 'title').name} débloqué !
+                </span>
+              )}
+            </div>
           </>
         )}
         <p className="mt-3 text-xs" data-testid="xp-status">

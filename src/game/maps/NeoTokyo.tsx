@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { Quality } from '@/store/settings';
 import { helipadTexture, neonSignTexture, rooftopTexture, windowTexture } from '../textures';
 import type { MapLayout, Vec3 } from './types';
+import { RAMP_OVERLAP } from './kit';
 
 // =====================================================================
 //  NÉO-TOKYO 2187 — Toits d'une mégalopole de nuit sous la pluie
@@ -99,8 +100,9 @@ function bridgeGeometry(a: Roof, b: Roof) {
   const ux = dx / len;
   const uz = dz / len;
   const edge = (roof: Roof, sx: number, sz: number) => Math.min(roof.w / 2 / Math.max(Math.abs(sx), 1e-4), roof.d / 2 / Math.max(Math.abs(sz), 1e-4));
-  const ta = edge(a, ux, uz) - 0.8;
-  const tb = edge(b, -ux, -uz) - 0.8;
+  // Les passerelles s'arrêtent au bord des toits (léger recouvrement) au lieu de s'y enfoncer.
+  const ta = edge(a, ux, uz) - RAMP_OVERLAP;
+  const tb = edge(b, -ux, -uz) - RAMP_OVERLAP;
   const p1 = new THREE.Vector3(a.x + ux * ta, a.top + 0.02, a.z + uz * ta);
   const p2 = new THREE.Vector3(b.x - ux * tb, b.top + 0.02, b.z - uz * tb);
   const dir = p2.clone().sub(p1);
@@ -237,9 +239,9 @@ function Bridges() {
                 </mesh>
               </group>
             ))}
-            {/* supports sous la passerelle */}
+            {/* poutre sous la passerelle : s'arrête 1,5 m avant les façades */}
             <mesh position={[0, -0.6, 0]}>
-              <boxGeometry args={[0.4, 0.9, br.length * 0.98]} />
+              <boxGeometry args={[0.4, 0.9, Math.max(1, br.length - 3)]} />
               <meshStandardMaterial color="#111421" metalness={0.7} roughness={0.5} />
             </mesh>
           </group>

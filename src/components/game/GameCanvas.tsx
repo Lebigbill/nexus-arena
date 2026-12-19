@@ -1,7 +1,7 @@
 'use client';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
-import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
+import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, N8AO, SMAA, Vignette } from '@react-three/postprocessing';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { PerformanceMonitor } from '@react-three/drei';
 import * as THREE from 'three';
@@ -23,6 +23,7 @@ import { useLoadout } from '@/store/loadout';
 import { useSettings } from '@/store/settings';
 import HUD from './HUD';
 import AudioSystem from '@/game/audio/AudioSystem';
+import { MapEnvironment, RealismPass } from '@/game/Realism';
 
 /** Signale que la physique (WASM) et la scène sont prêtes. */
 function ReadySignal() {
@@ -114,10 +115,24 @@ export default function GameCanvas({ mapId, training, session }: { mapId: MapId;
             <ReadySignal />
             <AudioSystem mapId={map.id} />
           </Physics>
-          {quality !== 'low' && (
-            <EffectComposer multisampling={quality === 'high' ? 4 : 0}>
-              <Bloom intensity={quality === 'high' ? 1.1 : 0.8} luminanceThreshold={0.85} luminanceSmoothing={0.2} mipmapBlur />
-              <Vignette offset={0.3} darkness={0.7} />
+          {quality !== 'low' && <MapEnvironment mapId={map.id} quality={quality} />}
+          <RealismPass quality={quality} />
+          {quality === 'high' && (
+            <EffectComposer multisampling={4} enableNormalPass={false}>
+              <N8AO aoRadius={1.6} distanceFalloff={0.8} intensity={2.2} quality="medium" halfRes />
+              <Bloom intensity={1.0} luminanceThreshold={0.85} luminanceSmoothing={0.2} mipmapBlur />
+              <HueSaturation saturation={0.06} />
+              <BrightnessContrast contrast={0.06} />
+              <Vignette offset={0.3} darkness={0.65} />
+            </EffectComposer>
+          )}
+          {quality === 'medium' && (
+            <EffectComposer multisampling={0} enableNormalPass={false}>
+              <N8AO aoRadius={1.4} distanceFalloff={0.8} intensity={1.8} quality="performance" halfRes />
+              <Bloom intensity={0.8} luminanceThreshold={0.85} luminanceSmoothing={0.2} mipmapBlur />
+              <BrightnessContrast contrast={0.05} />
+              <Vignette offset={0.3} darkness={0.65} />
+              <SMAA />
             </EffectComposer>
           )}
         </Suspense>

@@ -42,7 +42,9 @@ const PLASMA_PERIOD = 60;
 const PLASMA_WARN = 6;
 const ORBIT_R = 19.5;
 const ORBIT_TOP = 6;
-const ORBIT_PERIOD = 40;
+const ORBIT_PERIOD = 16;
+/** Les plateformes font des allers-retours dans leur quart de cercle : elles ne croisent jamais les rampes radiales (0°, 90°, 180°, 270°). */
+const ORBIT_SWING = (27 * Math.PI) / 180;
 
 /** Couloirs de plasma actifs pendant le cycle n (3 plateformes extérieures sur 8). */
 export function plasmaLanes(cycle: number): number[] {
@@ -124,6 +126,7 @@ function OrbitPlatform({ phase }: { phase: number }) {
   const col = useRef<RapierCollider>(null);
   const vel = useMemo(() => new THREE.Vector3(), []);
   const w = (Math.PI * 2) / ORBIT_PERIOD;
+  const angleAt = (t: number) => phase + Math.sin(t * w) * ORBIT_SWING;
   useEffect(() => {
     const c = col.current;
     if (!c) return;
@@ -134,9 +137,11 @@ function OrbitPlatform({ phase }: { phase: number }) {
   useFrame(() => {
     const b = body.current;
     if (!b) return;
-    const a = matchRules.elapsed() * w + phase;
+    const t = matchRules.elapsed();
+    const a = angleAt(t);
+    const da = Math.cos(t * w) * ORBIT_SWING * w; // vitesse angulaire
     b.setNextKinematicTranslation({ x: Math.cos(a) * ORBIT_R, y: ORBIT_TOP - 0.25, z: Math.sin(a) * ORBIT_R });
-    vel.set(-Math.sin(a) * ORBIT_R * w, 0, Math.cos(a) * ORBIT_R * w);
+    vel.set(-Math.sin(a) * ORBIT_R * da, 0, Math.cos(a) * ORBIT_R * da);
     if (simulationFrozen()) vel.set(0, 0, 0);
   });
   return (

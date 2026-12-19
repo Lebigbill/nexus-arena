@@ -1,142 +1,361 @@
 'use client';
-import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import type { Equipped } from '@/lib/battlepass';
 import type { ClassId, WeaponId } from '@/lib/game/config';
 import { CLASSES, WEAPONS } from '@/lib/game/config';
+import { entities } from '@/game/combat/entities';
+import { armorMaterials, tickSkins, weaponMaterials, type ArmorMats, type WeaponMats } from './skins';
 
 /**
- * Personnage low-poly stylisé construit uniquement avec des primitives.
- * Réutilisé dans l'Arsenal, les bots et les joueurs distants.
+ * Personnage articulé (bassin, cuisses, genoux, pieds, buste, épaules, coudes, mains),
+ * construit uniquement avec des primitives et animé procéduralement :
+ *  - cycle de marche / course calé sur la vitesse réelle (foulée, flexion des genoux,
+ *    balancement du bassin, rebond vertical) ;
+ *  - déplacement latéral et en arrière (les hanches s'orientent vers la direction de
+ *    marche, le buste reste tourné vers la visée) ;
+ *  - poses en l'air, amorti à l'atterrissage, respiration à l'arrêt ;
+ *  - bras en cinématique inverse : les mains tiennent réellement l'arme (poignée + garde),
+ *    le buste et la tête suivent l'inclinaison de la visée, recul au tir, arme baissée en sprint.
+ * Le personnage regarde vers +Z ; sa droite est -X.
  */
 export interface CharacterModelProps {
   classId: ClassId;
   weaponId?: WeaponId;
-  accent?: string;     // couleur d'équipe éventuelle
-  animate?: boolean;   // respiration / idle
-  opacity?: number;    // camouflage du Spectre
+  /** Couleur imposée (équipe). Sinon : couleur du skin d'armure ou de la classe. */
+  accent?: string;
+  animate?: boolean;
+  opacity?: number;
+  cosmetics?: Equipped;
+  /** Entité dont la vitesse et la visée pilotent l'animation. */
+  entityId?: string;
 }
 
-const BODY_SCALE: Record<ClassId, [number, number, number]> = {
-  spectre: [0.85, 1.05, 0.8],
-  titan: [1.45, 1.1, 1.3],
+const CLASS_SCALE: Record<ClassId, [number, number, number]> = {
+  spectre: [0.9, 1.0, 0.9],
+  titan: [1.24, 1.07, 1.18],
   technomancer: [1, 1, 1],
-  voltigeur: [0.95, 1, 0.95],
+  voltigeur: [0.96, 1, 0.96],
 };
 
-export default function CharacterModel({ classId, weaponId = 'plasma', accent, animate = true, opacity = 1 }: CharacterModelProps) {
+// ---------------------------------------------------------------- dimensions
+const HIP_Y = 0.98;
+const THIGH = 0.46;
+const SHIN = 0.45;
+const UPPER = 0.31;
+const FORE = 0.3;
+const SHOULDER: [number, number, number] = [0.205, 0.25, -0.01];
+/** Ancrage de l'arme dans le repère du buste. */
+const WEAPON_ANCHOR = new THREE.Vector3(-0.11, 0.1, 0.2);
+
+/** Points de prise (repère de l'arme : +Z vers l'avant). */
+export const GRIPS: Record<WeaponId, { grip: [number, number, number]; fore: [number, number, number] | null }> = {
+  plasma: { grip: [0, -0.09, 0.0], fore: [0, -0.065, 0.22] },
+  railgun: { grip: [0, -0.08, -0.02], fore: [0, -0.07, 0.24] },
+  pulse_launcher: { grip: [0, -0.13, 0.0], fore: [0, -0.11, 0.2] },
+  arc_cannon: { grip: [0, -0.1, -0.02], fore: [0, -0.1, 0.18] },
+  fusion_blade: { grip: [0, 0, 0], fore: null },
+};
+
+// ---------------------------------------------------------------- géométries partagées
+export const G = {
+  pelvis: new THREE.BoxGeometry(0.34, 0.15, 0.22),
+  belt: new THREE.BoxGeometry(0.36, 0.05, 0.24),
+  thigh: new THREE.CapsuleGeometry(0.085, THIGH - 0.17, 4, 10),
+  thighPlate: new THREE.BoxGeometry(0.15, 0.24, 0.05),
+  knee: new THREE.SphereGeometry(0.075, 10, 8),
+  shin: new THREE.CapsuleGeometry(0.07, SHIN - 0.14, 4, 10),
+  shinPlate: new THREE.BoxGeometry(0.12, 0.3, 0.05),
+  boot: new THREE.BoxGeometry(0.12, 0.09, 0.27),
+  sole: new THREE.BoxGeometry(0.125, 0.025, 0.28),
+  abdomen: new THREE.CapsuleGeometry(0.13, 0.1, 4, 12),
+  chest: new THREE.BoxGeometry(0.42, 0.3, 0.25),
+  chestFront: new THREE.BoxGeometry(0.3, 0.2, 0.04),
+  collar: new THREE.CylinderGeometry(0.12, 0.15, 0.08, 12),
+  neck: new THREE.CylinderGeometry(0.055, 0.065, 0.1, 10),
+  helmet: new THREE.SphereGeometry(0.135, 18, 14),
+  visor: new THREE.SphereGeometry(0.137, 18, 10, -Math.PI * 0.32 + Math.PI / 2, Math.PI * 0.64, Math.PI * 0.36, Math.PI * 0.22),
+  jaw: new THREE.BoxGeometry(0.17, 0.07, 0.1),
+  pad: new THREE.SphereGeometry(0.1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+  upper: new THREE.CapsuleGeometry(0.058, UPPER - 0.12, 4, 10),
+  fore: new THREE.CapsuleGeometry(0.052, FORE - 0.1, 4, 10),
+  gauntlet: new THREE.BoxGeometry(0.11, FORE * 0.55, 0.11),
+  hand: new THREE.BoxGeometry(0.075, 0.1, 0.09),
+  finger: new THREE.CapsuleGeometry(0.014, 0.05, 2, 6),
+  strip: new THREE.BoxGeometry(0.3, 0.02, 0.01),
+};
+
+const UP = new THREE.Vector3(0, -1, 0);
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _pole = new THREE.Vector3();
+
+/** IK à deux os : renvoie la position du coude (et ajuste la cible si hors de portée). */
+export function solveIK(s: THREE.Vector3, t: THREE.Vector3, a: number, b: number, pole: THREE.Vector3, outElbow: THREE.Vector3, outHand: THREE.Vector3) {
+  const dir = _a.copy(t).sub(s);
+  let d = dir.length();
+  dir.divideScalar(Math.max(d, 1e-4));
+  d = THREE.MathUtils.clamp(d, Math.abs(a - b) + 0.01, a + b - 0.002);
+  outHand.copy(s).addScaledVector(dir, d);
+  const cosA = THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1);
+  const along = a * cosA;
+  const h = Math.sqrt(Math.max(0, a * a - along * along));
+  const p = _pole.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
+  outElbow.copy(s).addScaledVector(dir, along).addScaledVector(p, h);
+}
+
+export function orient(seg: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3) {
+  seg.position.copy(from);
+  _b.copy(to).sub(from).normalize();
+  seg.quaternion.setFromUnitVectors(UP, _b);
+}
+
+interface Rig {
+  root: THREE.Group | null; hips: THREE.Group | null; legYaw: THREE.Group | null;
+  thighL: THREE.Group | null; thighR: THREE.Group | null; kneeL: THREE.Group | null; kneeR: THREE.Group | null;
+  footL: THREE.Group | null; footR: THREE.Group | null;
+  spine: THREE.Group | null; chest: THREE.Group | null; head: THREE.Group | null; weapon: THREE.Group | null;
+  upperL: THREE.Group | null; upperR: THREE.Group | null; foreL: THREE.Group | null; foreR: THREE.Group | null;
+  handL: THREE.Group | null; handR: THREE.Group | null;
+}
+
+export default function CharacterModel({ classId, weaponId = 'plasma', accent, animate = true, opacity = 1, cosmetics, entityId }: CharacterModelProps) {
   const cls = CLASSES[classId];
-  const glow = accent ?? cls.color;
-  const group = useRef<THREE.Group>(null);
-  const head = useRef<THREE.Group>(null);
-  const [sx, sy, sz] = BODY_SCALE[classId];
-  const transparent = opacity < 1;
+  const mats = useMemo(() => armorMaterials(cosmetics, cls.color, accent, opacity), [cosmetics, cls.color, accent, opacity]);
+  const rig = useRef<Rig>({} as Rig);
+  const r = rig.current;
+  const ref = <K extends keyof Rig>(k: K) => (o: THREE.Group | null) => { r[k] = o; };
+  const st = useRef({ phase: 0, legYaw: 0, air: 0, land: 0, wasAir: false, lean: 0, side: 0, speed: 0, pitch: 0, kick: 0, sprint: 0, lastFired: 0 });
+  const grips = GRIPS[weaponId];
 
-  const mats = useMemo(() => {
-    const armor = new THREE.MeshStandardMaterial({ color: '#1a1f33', metalness: 0.7, roughness: 0.35, transparent, opacity });
-    const dark = new THREE.MeshStandardMaterial({ color: '#0b0d18', metalness: 0.5, roughness: 0.6, transparent, opacity });
-    const neon = new THREE.MeshStandardMaterial({ color: glow, emissive: glow, emissiveIntensity: 2.2, toneMapped: false, transparent, opacity });
-    return { armor, dark, neon };
-  }, [glow, transparent, opacity]);
+  const elbow = useMemo(() => new THREE.Vector3(), []);
+  const hand = useMemo(() => new THREE.Vector3(), []);
+  const target = useMemo(() => new THREE.Vector3(), []);
+  const shoulderL = useMemo(() => new THREE.Vector3(SHOULDER[0], SHOULDER[1], SHOULDER[2]), []);
+  const shoulderR = useMemo(() => new THREE.Vector3(-SHOULDER[0], SHOULDER[1], SHOULDER[2]), []);
+  const poleL = useMemo(() => new THREE.Vector3(0.6, -1, -0.25), []);
+  const poleR = useMemo(() => new THREE.Vector3(-0.8, -1, -0.3), []);
 
-  useFrame(({ clock }) => {
-    if (!animate || !group.current) return;
+  useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime;
-    group.current.position.y = Math.sin(t * 2) * 0.02;
-    if (head.current) head.current.rotation.y = Math.sin(t * 0.7) * 0.25;
+    tickSkins(t);
+    if (!r.root || !r.hips || !r.chest || !r.weapon) return;
+    const dt = Math.min(delta, 0.05);
+    const s = st.current;
+    const e = entityId ? entities.get(entityId) : undefined;
+
+    // ---- mesure du mouvement (repère du personnage)
+    let fwd = 0, right = 0, vy = 0, pitch = 0;
+    if (e && animate) {
+      const sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
+      fwd = -e.velocity.x * sy - e.velocity.z * cy;
+      right = e.velocity.x * cy - e.velocity.z * sy;
+      vy = e.velocity.y;
+      pitch = e.pitch ?? 0;
+      if (e.lastFiredAt > s.lastFired) { s.lastFired = e.lastFiredAt; s.kick = 1; }
+    }
+    const speedRaw = Math.hypot(fwd, right);
+    s.speed += (speedRaw - s.speed) * (1 - Math.exp(-10 * dt));
+    const speed = s.speed;
+    const airborne = Math.abs(vy) > 1.6;
+    s.air += ((airborne ? 1 : 0) - s.air) * (1 - Math.exp(-8 * dt));
+    if (s.wasAir && !airborne && vy > -0.5) s.land = Math.min(1, s.land + 0.9);
+    s.wasAir = airborne;
+    s.land = Math.max(0, s.land - dt * 3.2);
+    s.kick = Math.max(0, s.kick - dt * 9);
+    s.pitch += (pitch - s.pitch) * (1 - Math.exp(-12 * dt));
+    s.sprint += ((speed > 6.6 && fwd > 4 ? 1 : 0) - s.sprint) * (1 - Math.exp(-6 * dt));
+
+    // ---- direction des jambes (marche latérale / arrière)
+    let moveAng = speedRaw > 0.4 ? Math.atan2(right, fwd) : 0;
+    let dirSign = 1;
+    if (moveAng > Math.PI * 0.6) { moveAng -= Math.PI; dirSign = -1; }
+    else if (moveAng < -Math.PI * 0.6) { moveAng += Math.PI; dirSign = -1; }
+    const legYawTarget = THREE.MathUtils.clamp(-moveAng, -1.05, 1.05) * Math.min(1, speed / 1.2);
+    s.legYaw += (legYawTarget - s.legYaw) * (1 - Math.exp(-8 * dt));
+
+    // ---- cycle de foulée
+    const amp = THREE.MathUtils.clamp(speed / 7.5, 0, 1) * (1 - s.air);
+    const stride = 1.05 + speed * 0.09;
+    s.phase += (dt * speed * Math.PI) / stride;
+    const idle = speed < 0.3 ? 1 : 0;
+
+    const leg = (thigh: THREE.Group | null, knee: THREE.Group | null, foot: THREE.Group | null, ph: number, airPose: [number, number]) => {
+      if (!thigh || !knee || !foot) return;
+      const sw = Math.sin(ph) * dirSign;
+      const swing = Math.max(0, Math.cos(ph) * dirSign);
+      let tx = -sw * (0.22 + 0.62 * amp) * Math.min(1, speed / 0.6);
+      let kx = (0.08 + swing * (0.35 + 1.05 * amp)) * Math.min(1, speed / 0.6) + 0.04;
+      tx = THREE.MathUtils.lerp(tx, airPose[0], s.air) - s.land * 0.35;
+      kx = THREE.MathUtils.lerp(kx, airPose[1], s.air) + s.land * 0.7;
+      thigh.rotation.x = tx;
+      knee.rotation.x = kx;
+      foot.rotation.x = -(tx + kx) * 0.75 + (swing * 0.25 * amp);
+    };
+    leg(r.thighL, r.kneeL, r.footL, s.phase, [-0.7, 1.15]);
+    leg(r.thighR, r.kneeR, r.footR, s.phase + Math.PI, [-0.25, 0.55]);
+    if (r.legYaw) r.legYaw.rotation.y = s.legYaw;
+
+    // ---- bassin
+    const bob = Math.abs(Math.cos(s.phase)) * (0.02 + 0.055 * amp);
+    r.hips.position.y = HIP_Y - bob - s.land * 0.13 - idle * Math.sin(t * 1.7) * 0.005;
+    r.hips.rotation.z = Math.sin(s.phase) * 0.06 * amp;
+
+    // ---- buste : penché vers l'avant en course, sur le côté en pas chassé, suit la visée
+    const leanTarget = (fwd > 0 ? 0.2 : 0.06) * amp + s.sprint * 0.12 + s.land * 0.15;
+    s.lean += (leanTarget - s.lean) * (1 - Math.exp(-6 * dt));
+    s.side += (THREE.MathUtils.clamp(-right / 8, -1, 1) * 0.12 - s.side) * (1 - Math.exp(-6 * dt));
+    if (r.spine) {
+      r.spine.rotation.y = -s.legYaw + Math.sin(s.phase) * 0.07 * amp;
+      r.spine.rotation.x = s.lean - s.pitch * 0.35;
+      r.spine.rotation.z = s.side - r.hips.rotation.z;
+    }
+    r.chest.rotation.x = -s.pitch * 0.25;
+    r.chest.scale.y = 1 + idle * Math.sin(t * 1.8) * 0.012;
+    if (r.head) {
+      r.head.rotation.x = -s.pitch * 0.35 - s.lean * 0.6;
+      r.head.rotation.y = e ? 0 : Math.sin(t * 0.6) * 0.25;
+    }
+
+    // ---- arme : visée, recul, sprint
+    r.weapon.position.copy(WEAPON_ANCHOR);
+    r.weapon.position.z -= s.kick * 0.06;
+    r.weapon.position.y -= s.sprint * 0.06;
+    r.weapon.rotation.set(s.sprint * 0.75 - s.kick * 0.12, s.sprint * 0.5, s.sprint * 0.2);
+    if (weaponId === 'fusion_blade') r.weapon.rotation.x += 0.35;
+    r.weapon.updateMatrix();
+
+    // ---- bras en IK
+    const arm = (upper: THREE.Group | null, fore: THREE.Group | null, hd: THREE.Group | null, sh: THREE.Vector3, grip: [number, number, number] | null, pole: THREE.Vector3, free: boolean) => {
+      if (!upper || !fore || !hd) return;
+      if (grip && !free) target.set(grip[0], grip[1], grip[2]).applyMatrix4(r.weapon!.matrix);
+      else target.set(sh.x * 1.15, sh.y - 0.52 + Math.sin(s.phase) * 0.06 * amp, sh.z + 0.08 - Math.sin(s.phase) * 0.18 * amp);
+      solveIK(sh, target, UPPER, FORE, pole, elbow, hand);
+      orient(upper, sh, elbow);
+      orient(fore, elbow, hand);
+      hd.position.copy(hand);
+      if (grip && !free) hd.quaternion.copy(r.weapon!.quaternion);
+      else hd.quaternion.copy(fore.quaternion);
+    };
+    arm(r.upperR, r.foreR, r.handR, shoulderR, grips.grip, poleR, false);
+    arm(r.upperL, r.foreL, r.handL, shoulderL, grips.fore, poleL, !grips.fore);
   });
 
-  return (
-    <group ref={group}>
-      <group scale={[sx, sy, sz]}>
-        {/* Jambes */}
-        {[-0.18, 0.18].map((x) => (
-          <group key={x} position={[x, 0.45, 0]}>
-            <mesh material={mats.armor} castShadow position={[0, 0.15, 0]}>
-              <boxGeometry args={[0.2, 0.45, 0.22]} />
-            </mesh>
-            <mesh material={mats.dark} castShadow position={[0, -0.25, 0.02]}>
-              <boxGeometry args={[0.18, 0.45, 0.2]} />
-            </mesh>
-            <mesh material={mats.neon} position={[0, 0.0, 0.12]}>
-              <boxGeometry args={[0.12, 0.04, 0.02]} />
-            </mesh>
-          </group>
-        ))}
-        {/* Torse */}
-        <mesh material={mats.armor} castShadow position={[0, 1.1, 0]}>
-          <boxGeometry args={[0.62, 0.6, 0.36]} />
-        </mesh>
-        <mesh material={mats.dark} castShadow position={[0, 0.78, 0]}>
-          <boxGeometry args={[0.48, 0.18, 0.3]} />
-        </mesh>
-        {/* Réacteur pectoral */}
-        <mesh material={mats.neon} position={[0, 1.15, 0.19]}>
-          <octahedronGeometry args={[0.07]} />
-        </mesh>
-        <mesh material={mats.neon} position={[0, 0.88, 0.16]}>
-          <boxGeometry args={[0.4, 0.025, 0.02]} />
-        </mesh>
-        {/* Épaulières */}
-        {[-0.42, 0.42].map((x) => (
-          <group key={x} position={[x, 1.28, 0]}>
-            <mesh material={mats.armor} castShadow>
-              <boxGeometry args={[classId === 'titan' ? 0.32 : 0.22, 0.2, 0.32]} />
-            </mesh>
-            <mesh material={mats.neon} position={[0, 0.11, 0]}>
-              <boxGeometry args={[classId === 'titan' ? 0.3 : 0.2, 0.02, 0.3]} />
-            </mesh>
-            {/* Bras */}
-            <mesh material={mats.dark} castShadow position={[0, -0.35, 0]}>
-              <boxGeometry args={[0.16, 0.55, 0.16]} />
-            </mesh>
-          </group>
-        ))}
-        {/* Tête */}
-        <group ref={head} position={[0, 1.58, 0]}>
-          <mesh material={mats.armor} castShadow>
-            <boxGeometry args={[0.32, 0.3, 0.32]} />
-          </mesh>
-          <mesh material={mats.neon} position={[0, 0.02, 0.165]}>
-            <boxGeometry args={[classId === 'spectre' ? 0.08 : 0.26, 0.05, 0.01]} />
-          </mesh>
-          {classId === 'spectre' && (
-            <mesh material={mats.dark} position={[0, 0.05, -0.05]}>
-              <coneGeometry args={[0.26, 0.45, 4]} />
-            </mesh>
-          )}
-          {classId === 'technomancer' && (
-            <mesh material={mats.neon} position={[0.2, 0.2, 0]}>
-              <cylinderGeometry args={[0.01, 0.01, 0.3]} />
-            </mesh>
-          )}
+  const [sx, sy, sz] = CLASS_SCALE[classId];
+  const legMeshes = (side: 'L' | 'R') => (
+    <group ref={ref(side === 'L' ? 'thighL' : 'thighR')} position={[side === 'L' ? 0.11 : -0.11, -0.04, 0]}>
+      <mesh geometry={G.thigh} material={mats.under} position={[0, -THIGH / 2, 0]} castShadow />
+      <mesh geometry={G.thighPlate} material={mats.plate} position={[0, -THIGH * 0.42, 0.07]} castShadow />
+      <group ref={ref(side === 'L' ? 'kneeL' : 'kneeR')} position={[0, -THIGH, 0]}>
+        <mesh geometry={G.knee} material={mats.plate} position={[0, 0, 0.04]} />
+        <mesh geometry={G.shin} material={mats.under} position={[0, -SHIN / 2, 0]} castShadow />
+        <mesh geometry={G.shinPlate} material={mats.plate} position={[0, -SHIN * 0.45, 0.06]} castShadow />
+        <mesh material={mats.neon} position={[0, -SHIN * 0.3, 0.088]}><boxGeometry args={[0.07, 0.015, 0.008]} /></mesh>
+        <group ref={ref(side === 'L' ? 'footL' : 'footR')} position={[0, -SHIN, 0]}>
+          <mesh geometry={G.boot} material={mats.joint} position={[0, -0.02, 0.05]} castShadow />
+          <mesh geometry={G.sole} material={mats.under} position={[0, -0.065, 0.05]} />
         </group>
-        {/* Spécificités de classe */}
-        {classId === 'voltigeur' && (
-          <group position={[0, 1.1, -0.28]}>
-            {[-0.13, 0.13].map((x) => (
-              <group key={x} position={[x, 0, 0]}>
-                <mesh material={mats.armor} castShadow>
-                  <cylinderGeometry args={[0.09, 0.11, 0.5, 8]} />
+      </group>
+    </group>
+  );
+  const armMeshes = (side: 'L' | 'R') => (
+    <>
+      <group ref={ref(side === 'L' ? 'upperL' : 'upperR')}>
+        <mesh geometry={G.upper} material={mats.under} position={[0, -UPPER / 2, 0]} castShadow />
+        <mesh geometry={G.pad} material={mats.plate} position={[0, -0.02, 0]} scale={classId === 'titan' ? 1.45 : 1.1} castShadow />
+      </group>
+      <group ref={ref(side === 'L' ? 'foreL' : 'foreR')}>
+        <mesh geometry={G.fore} material={mats.under} position={[0, -FORE / 2, 0]} castShadow />
+        <mesh geometry={G.gauntlet} material={mats.plate} position={[0, -FORE * 0.55, 0]} castShadow />
+        <mesh material={mats.neon} position={[0, -FORE * 0.55, 0.058]}><boxGeometry args={[0.05, 0.012, 0.006]} /></mesh>
+      </group>
+      <group ref={ref(side === 'L' ? 'handL' : 'handR')}>
+        <Hand mats={mats} />
+      </group>
+    </>
+  );
+
+  return (
+    <group ref={ref('root')} scale={[sx * 0.98, sy * 0.98, sz * 0.98]}>
+      <group ref={ref('hips')} position={[0, HIP_Y, 0]}>
+        {/* bassin et jambes (orientés vers la direction de marche) */}
+        <group ref={ref('legYaw')}>
+          <mesh geometry={G.pelvis} material={mats.under} castShadow />
+          <mesh geometry={G.belt} material={mats.joint} position={[0, 0.06, 0]} />
+          {legMeshes('L')}
+          {legMeshes('R')}
+          {classId === 'spectre' && [-1, 0, 1].map((k) => (
+            <mesh key={k} material={mats.under} position={[k * 0.1, -0.22, -0.12]} rotation={[0.15, 0, k * 0.08]}>
+              <boxGeometry args={[0.09, 0.4, 0.01]} />
+            </mesh>
+          ))}
+        </group>
+        {/* buste */}
+        <group ref={ref('spine')} position={[0, 0.06, 0]}>
+          <mesh geometry={G.abdomen} material={mats.under} position={[0, 0.14, 0]} castShadow />
+          <group ref={ref('chest')} position={[0, 0.28, 0]}>
+            <mesh geometry={G.chest} material={mats.plate} position={[0, 0.1, 0]} castShadow />
+            <mesh geometry={G.chestFront} material={mats.plate} position={[0, 0.08, 0.135]} />
+            <mesh geometry={G.strip} material={mats.neon} position={[0, 0.0, 0.158]} />
+            <mesh material={mats.neon} position={[0, 0.13, 0.158]}><octahedronGeometry args={[0.035]} /></mesh>
+            <mesh geometry={G.collar} material={mats.joint} position={[0, 0.27, 0]} />
+            <group ref={ref('head')} position={[0, 0.4, 0.01]}>
+              <mesh geometry={G.neck} material={mats.joint} position={[0, -0.09, 0]} />
+              <mesh geometry={G.helmet} material={mats.plate} scale={[0.95, 1.05, 1.05]} castShadow />
+              <mesh geometry={G.visor} material={mats.visor} scale={[0.96, 1.05, 1.06]} />
+              <mesh geometry={G.jaw} material={mats.joint} position={[0, -0.075, 0.06]} />
+              {classId === 'spectre' && (
+                <mesh material={mats.under} position={[0, 0.02, -0.03]} scale={[1, 1.15, 1.2]}>
+                  <sphereGeometry args={[0.16, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62]} />
                 </mesh>
-                <mesh material={mats.neon} position={[0, -0.3, 0]}>
-                  <coneGeometry args={[0.08, 0.2, 8]} />
+              )}
+              {classId === 'technomancer' && (
+                <mesh material={mats.neon} position={[0.12, 0.13, -0.02]} rotation={[0, 0, -0.3]}>
+                  <cylinderGeometry args={[0.008, 0.008, 0.22]} />
                 </mesh>
+              )}
+              {classId === 'voltigeur' && (
+                <mesh material={mats.plate} position={[0, 0.12, -0.04]}>
+                  <boxGeometry args={[0.03, 0.08, 0.2]} />
+                </mesh>
+              )}
+            </group>
+            {/* sac / réacteurs selon la classe */}
+            {classId === 'voltigeur' && [-0.1, 0.1].map((x) => (
+              <group key={x} position={[x, 0.05, -0.2]}>
+                <mesh material={mats.plate} castShadow><cylinderGeometry args={[0.07, 0.085, 0.38, 12]} /></mesh>
+                <mesh material={mats.neon} position={[0, -0.22, 0]}><coneGeometry args={[0.06, 0.12, 12]} /></mesh>
               </group>
             ))}
+            {classId === 'titan' && (
+              <mesh material={mats.joint} position={[0, 0.08, -0.22]} castShadow><boxGeometry args={[0.46, 0.4, 0.2]} /></mesh>
+            )}
+            {classId === 'technomancer' && (
+              <mesh material={mats.joint} position={[0, 0.05, -0.17]} castShadow><boxGeometry args={[0.3, 0.32, 0.1]} /></mesh>
+            )}
+            {armMeshes('L')}
+            {armMeshes('R')}
+            <group ref={ref('weapon')}>
+              <WeaponModel weaponId={weaponId} cosmetics={cosmetics} />
+            </group>
           </group>
-        )}
-        {classId === 'titan' && (
-          <mesh material={mats.dark} castShadow position={[0, 1.2, -0.3]}>
-            <boxGeometry args={[0.7, 0.55, 0.25]} />
-          </mesh>
-        )}
-        {classId === 'technomancer' && <FloatingDrone mat={mats.neon} armor={mats.armor} />}
+        </group>
       </group>
-      {/* Arme (main droite) */}
-      <group position={[0.42 * sx, 0.85, 0.25]}>
-        <WeaponModel weaponId={weaponId} />
-      </group>
+      {classId === 'technomancer' && <FloatingDrone mat={mats.neon} armor={mats.plate} />}
+    </group>
+  );
+}
+
+export function Hand({ mats }: { mats: ArmorMats }) {
+  // gant : paume + 4 doigts repliés autour de la poignée + pouce
+  return (
+    <group>
+      <mesh geometry={G.hand} material={mats.joint} position={[0, 0.01, -0.02]} />
+      {[-0.027, -0.009, 0.009, 0.027].map((z, i) => (
+        <mesh key={i} geometry={G.finger} material={mats.joint} position={[0.035, -0.03, z - 0.01]} rotation={[0, 0, 0.9]} />
+      ))}
+      <mesh geometry={G.finger} material={mats.joint} position={[-0.03, 0.0, 0.03]} rotation={[0.9, 0, 0]} />
     </group>
   );
 }
@@ -146,7 +365,7 @@ function FloatingDrone({ mat, armor }: { mat: THREE.Material; armor: THREE.Mater
   useFrame(({ clock }) => {
     if (!ref.current) return;
     const t = clock.elapsedTime;
-    ref.current.position.set(Math.cos(t) * 0.7, 1.9 + Math.sin(t * 2) * 0.08, Math.sin(t) * 0.7);
+    ref.current.position.set(Math.cos(t) * 0.7, 1.95 + Math.sin(t * 2) * 0.08, Math.sin(t) * 0.7);
     ref.current.rotation.y = t * 2;
   });
   return (
@@ -157,59 +376,92 @@ function FloatingDrone({ mat, armor }: { mat: THREE.Material; armor: THREE.Mater
   );
 }
 
-/** Modèles d'armes low-poly (orientés vers -Z dans la main, +Z vers l'avant du perso). */
-export function WeaponModel({ weaponId }: { weaponId: WeaponId }) {
-  const w = WEAPONS[weaponId];
-  const neon = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: w.color, emissive: w.color, emissiveIntensity: 2.5, toneMapped: false }),
-    [w.color],
-  );
-  const body = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a5275', metalness: 0.45, roughness: 0.35 }), []);
+// =====================================================================
+//  ARMES — modèles détaillés (+Z vers l'avant, poignée à l'origine)
+// =====================================================================
 
+export function WeaponModel({ weaponId, cosmetics }: { weaponId: WeaponId; cosmetics?: Equipped }) {
+  const m: WeaponMats = useMemo(() => weaponMaterials(cosmetics, WEAPONS[weaponId].color), [cosmetics, weaponId]);
   switch (weaponId) {
     case 'railgun':
       return (
         <group>
-          <mesh material={body} position={[0, 0, 0.25]}><boxGeometry args={[0.08, 0.12, 0.9]} /></mesh>
-          {[-0.05, 0.05].map((x) => (
-            <mesh key={x} material={neon} position={[x, 0, 0.55]}><boxGeometry args={[0.015, 0.03, 0.8]} /></mesh>
+          <mesh material={m.body} position={[0, 0, 0.22]} castShadow><boxGeometry args={[0.075, 0.11, 0.78]} /></mesh>
+          <mesh material={m.dark} position={[0, -0.02, -0.25]}><boxGeometry args={[0.06, 0.12, 0.22]} /></mesh>
+          <mesh material={m.grip} position={[0, -0.1, -0.02]} rotation={[0.25, 0, 0]}><boxGeometry args={[0.05, 0.14, 0.06]} /></mesh>
+          {[-0.045, 0.045].map((x) => (
+            <mesh key={x} material={m.dark} position={[x, 0, 0.72]}><boxGeometry args={[0.02, 0.06, 0.55]} /></mesh>
           ))}
-          <mesh material={body} position={[0, 0.1, 0.1]}><cylinderGeometry args={[0.03, 0.03, 0.25]} /></mesh>
+          {[-0.045, 0.045].map((x) => (
+            <mesh key={`n${x}`} material={m.neon} position={[x, 0, 0.72]}><boxGeometry args={[0.022, 0.012, 0.5]} /></mesh>
+          ))}
+          <mesh material={m.dark} position={[0, 0.1, 0.12]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.03, 0.03, 0.26, 12]} /></mesh>
+          <mesh material={m.neon} position={[0, 0.1, 0.255]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.022, 0.022, 0.01, 12]} /></mesh>
+          {[0.32, 0.42, 0.52].map((z) => (
+            <mesh key={z} material={m.neon} position={[0, 0.057, z]}><boxGeometry args={[0.05, 0.008, 0.02]} /></mesh>
+          ))}
         </group>
       );
     case 'fusion_blade':
       return (
-        <group rotation={[Math.PI / 2.5, 0, 0]}>
-          <mesh material={body}><cylinderGeometry args={[0.035, 0.035, 0.22, 6]} /></mesh>
-          <mesh material={neon} position={[0, 0.55, 0]}><boxGeometry args={[0.02, 0.9, 0.09]} /></mesh>
+        <group rotation={[Math.PI / 2.4, 0, 0]}>
+          <mesh material={m.grip}><cylinderGeometry args={[0.03, 0.034, 0.2, 10]} /></mesh>
+          <mesh material={m.body} position={[0, 0.12, 0]}><boxGeometry args={[0.16, 0.04, 0.06]} /></mesh>
+          <mesh material={m.body} position={[0, -0.11, 0]}><sphereGeometry args={[0.035, 10, 8]} /></mesh>
+          <mesh material={m.neon} position={[0, 0.58, 0]}><boxGeometry args={[0.012, 0.86, 0.075]} /></mesh>
+          <mesh position={[0, 0.58, 0]}>
+            <boxGeometry args={[0.03, 0.88, 0.1]} />
+            <meshBasicMaterial color={WEAPONS.fusion_blade.color} transparent opacity={0.22} depthWrite={false} toneMapped={false} />
+          </mesh>
         </group>
       );
     case 'pulse_launcher':
       return (
         <group>
-          <mesh material={body} position={[0, 0, 0.15]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.1, 0.12, 0.6, 8]} /></mesh>
-          <mesh material={neon} position={[0, 0, 0.46]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.1, 0.02, 6, 12]} /></mesh>
+          <mesh material={m.body} position={[0, 0, 0.14]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.085, 0.1, 0.58, 14]} /></mesh>
+          {[0.0, 0.14, 0.28].map((z) => (
+            <mesh key={z} material={m.dark} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.1, 0.012, 6, 18]} /></mesh>
+          ))}
+          <mesh material={m.neon} position={[0, 0, 0.44]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.08, 0.018, 8, 18]} /></mesh>
+          <mesh material={m.grip} position={[0, -0.13, 0.0]} rotation={[0.2, 0, 0]}><boxGeometry args={[0.05, 0.14, 0.06]} /></mesh>
+          <mesh material={m.grip} position={[0, -0.12, 0.2]}><boxGeometry args={[0.045, 0.1, 0.05]} /></mesh>
+          <mesh material={m.dark} position={[0, 0.11, 0.05]}><boxGeometry args={[0.03, 0.04, 0.16]} /></mesh>
         </group>
       );
     case 'arc_cannon':
       return (
         <group>
-          <mesh material={body} position={[0, 0, 0.15]}><boxGeometry args={[0.14, 0.14, 0.45]} /></mesh>
+          <mesh material={m.body} position={[0, 0, 0.1]} castShadow><boxGeometry args={[0.13, 0.13, 0.42]} /></mesh>
+          <mesh material={m.dark} position={[0, 0, 0.34]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.05, 0.06, 0.1, 12]} /></mesh>
           {[0, 1, 2].map((i) => (
-            <mesh key={i} material={neon} position={[0, 0, 0.42]} rotation={[0, 0, (i * Math.PI) / 3]}>
-              <boxGeometry args={[0.2, 0.015, 0.1]} />
+            <mesh key={i} material={m.neon} position={[0, 0, 0.4]} rotation={[0, 0, (i * Math.PI) / 3]}>
+              <boxGeometry args={[0.18, 0.012, 0.08]} />
             </mesh>
           ))}
-          <mesh material={neon} position={[0, 0, 0.5]}><sphereGeometry args={[0.04, 8, 8]} /></mesh>
+          <mesh material={m.neon} position={[0, 0, 0.47]}><sphereGeometry args={[0.035, 12, 10]} /></mesh>
+          <mesh material={m.grip} position={[0, -0.12, -0.02]} rotation={[0.25, 0, 0]}><boxGeometry args={[0.05, 0.14, 0.06]} /></mesh>
+          <mesh material={m.dark} position={[0, -0.09, 0.18]}><boxGeometry args={[0.05, 0.05, 0.1]} /></mesh>
+          {[-0.068, 0.068].map((x) => (
+            <mesh key={x} material={m.neon} position={[x, 0.02, 0.1]}><boxGeometry args={[0.004, 0.02, 0.3]} /></mesh>
+          ))}
         </group>
       );
-    default:
+    default: // fusil à plasma
       return (
         <group>
-          <mesh material={body} position={[0, 0, 0.18]}><boxGeometry args={[0.1, 0.14, 0.55]} /></mesh>
-          <mesh material={body} position={[0, -0.12, 0.05]}><boxGeometry args={[0.06, 0.16, 0.08]} /></mesh>
-          <mesh material={neon} position={[0, 0.075, 0.2]}><boxGeometry args={[0.04, 0.015, 0.4]} /></mesh>
-          <mesh material={neon} position={[0, 0, 0.47]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.03, 0.03, 0.04, 8]} /></mesh>
+          <mesh material={m.body} position={[0, 0, 0.14]} castShadow><boxGeometry args={[0.075, 0.11, 0.46]} /></mesh>
+          <mesh material={m.dark} position={[0, 0.0, -0.17]}><boxGeometry args={[0.06, 0.1, 0.18]} /></mesh>
+          <mesh material={m.grip} position={[0, -0.1, 0.0]} rotation={[0.25, 0, 0]}><boxGeometry args={[0.05, 0.14, 0.065]} /></mesh>
+          <mesh material={m.dark} position={[0, -0.1, 0.12]}><boxGeometry args={[0.045, 0.12, 0.07]} /></mesh>
+          <mesh material={m.grip} position={[0, -0.075, 0.24]}><boxGeometry args={[0.06, 0.04, 0.16]} /></mesh>
+          <mesh material={m.dark} position={[0, 0.0, 0.42]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.024, 0.03, 0.12, 12]} /></mesh>
+          <mesh material={m.neon} position={[0, 0, 0.485]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.024, 0.006, 6, 14]} /></mesh>
+          <mesh material={m.neon} position={[0, 0.058, 0.14]}><boxGeometry args={[0.03, 0.01, 0.32]} /></mesh>
+          <mesh material={m.dark} position={[0, 0.085, 0.05]}><boxGeometry args={[0.035, 0.04, 0.12]} /></mesh>
+          <mesh material={m.neon} position={[0, 0.085, 0.112]}><boxGeometry args={[0.02, 0.02, 0.004]} /></mesh>
+          {[-0.039, 0.039].map((x) => (
+            <mesh key={x} material={m.neon} position={[x, 0.0, 0.2]}><boxGeometry args={[0.004, 0.015, 0.14]} /></mesh>
+          ))}
         </group>
       );
   }

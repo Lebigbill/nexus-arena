@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Equipped } from '@/lib/battlepass';
 import type { RapierRigidBody } from '@react-three/rapier';
 import { CLASSES, type ClassId, type DefenseId, type WeaponId } from '@/lib/game/config';
 import type { WeaponState } from './weapons';
@@ -30,6 +31,10 @@ export interface Entity {
   position: THREE.Vector3;
   velocity: THREE.Vector3;
   yaw: number;
+  /** Inclinaison de la visée (animation du haut du corps). */
+  pitch: number;
+  /** Cosmétiques équipés (armure, skin d'arme, traînée…). */
+  cosmetics: Equipped;
   body: RapierRigidBody | null;
   weapon: WeaponState | null;
   cloakUntil: number;
@@ -54,7 +59,7 @@ export function emptyStats(): EntityStats {
 
 export function createEntity(p: {
   id: string; name: string; team?: Team; isBot?: boolean; isLocal?: boolean; isRemote?: boolean;
-  classId: ClassId; weaponId: WeaponId; defenseId: DefenseId;
+  classId: ClassId; weaponId: WeaponId; defenseId: DefenseId; cosmetics?: Equipped;
 }): Entity {
   const cls = CLASSES[p.classId];
   return {
@@ -62,7 +67,7 @@ export function createEntity(p: {
     classId: p.classId, weaponId: p.weaponId, defenseId: p.defenseId,
     hp: cls.hp, maxHp: cls.hp, shield: cls.shield, maxShield: cls.shield, energy: cls.energy, maxEnergy: cls.energy,
     alive: true,
-    position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0,
+    position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, cosmetics: p.cosmetics ?? {},
     body: null, weapon: null,
     cloakUntil: 0, invulnUntil: 0, boostUntil: 0, bubble: null,
     lastDamageAt: 0, lastFiredAt: 0, recentAttackers: new Map(), stats: emptyStats(),

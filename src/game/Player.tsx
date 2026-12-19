@@ -1,4 +1,6 @@
 'use client';
+import ViewArms from './ViewArms';
+import { currentEquipped } from '@/store/cosmetics';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CapsuleCollider, RigidBody, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { useEffect, useMemo, useRef } from 'react';
@@ -86,6 +88,7 @@ const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _muzzleLocal = new THREE.Vector3(0, 0.05, -0.55);
 
 export default function Player({ name, team = 'none', classId, weaponId, defenseId, layout, gravity }: Props) {
+  const cosmetics = useMemo(() => currentEquipped(), []);
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
   const controller = useRef<KinematicCharacterController | null>(null);
@@ -96,7 +99,7 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
 
   const vel = useRef(new THREE.Vector3());
   const look = useRef({ yaw: 0, pitch: 0 });
-  const state = useRef({ grounded: false, coyote: 0, jumpBuffer: 0, bob: 0, hudTimer: 0, landed: 0, extraJump: false, lastSprint: 0 });
+  const state = useRef({ grounded: false, coyote: 0, jumpBuffer: 0, bob: 0, hudTimer: 0, landed: 0, extraJump: false, lastSprint: 0, roll: 0 });
   const vm = useRef<THREE.Group>(null);
   const vmInner = useRef<THREE.Group>(null);
   const vmLight = useRef<THREE.PointLight>(null);
@@ -121,7 +124,7 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
 
   // Enregistrement de l'entité de combat
   useEffect(() => {
-    const e = createEntity({ id: LOCAL_ID, name, team, isLocal: true, classId, weaponId, defenseId });
+    const e = createEntity({ id: LOCAL_ID, name, team, isLocal: true, classId, weaponId, defenseId, cosmetics });
     e.weapon = new WeaponState(weaponId);
     e.applyImpulse = (v) => {
       localPlayer.impulse.add(v);
@@ -330,7 +333,10 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
       next.y + EYE + bobY - st.landed * 0.25 + (Math.random() - 0.5) * sh,
       next.z + (Math.random() - 0.5) * sh,
     );
-    camera.quaternion.setFromEuler(_euler.set(pitch, yaw, 0, 'YXZ'));
+    // légère inclinaison de la caméra en pas chassé (sensation de poids)
+    const strafe = v.x * Math.cos(yaw) - v.z * Math.sin(yaw);
+    st.roll += (THREE.MathUtils.clamp(-strafe / 9, -1, 1) * 0.022 * (st.grounded ? 1 : 0.4) - st.roll) * (1 - Math.exp(-8 * dt));
+    camera.quaternion.setFromEuler(_euler.set(pitch, yaw, st.roll, 'YXZ'));
     const targetFov = settings.fov * zoom * (sprinting ? 1.06 : 1);
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-14 * dt));
@@ -394,7 +400,8 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
         <group ref={vmInner} position={[0.22, -0.2, -0.45]}>
           {/* Les modèles d'arme pointent vers +Z : on les retourne vers l'avant de la caméra (-Z) */}
           <group rotation={[0, Math.PI, 0]} scale={0.72}>
-            <WeaponModel weaponId={weaponId} />
+            <WeaponModel weaponId={weaponId} cosmetics={cosmetics} />
+            <ViewArms classId={classId} weaponId={weaponId} cosmetics={cosmetics} entityId={LOCAL_ID} />
           </group>
           <pointLight ref={vmLight} color={WEAPONS[weaponId].color} intensity={0.6} distance={2} position={[0, 0.1, -0.4]} />
         </group>

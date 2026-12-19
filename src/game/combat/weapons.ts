@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { trailColor } from '@/lib/battlepass';
 import { WEAPONS, type WeaponDef, type WeaponId } from '@/lib/game/config';
 import { entities, isCloaked, isEnemy, now, type Entity } from './entities';
 import { applyDamage } from './damage';
@@ -115,9 +116,15 @@ function isHeadshot(target: Entity, point: THREE.Vector3) {
  * Tir générique, indépendant du tireur (joueur, bot, joueur distant rejoué).
  * Renvoie true si au moins une cible a été touchée immédiatement (hitscan, arc, mêlée).
  */
+/** Couleur des tirs : traînée du pass de combat si équipée, sinon couleur de l'arme. */
+function shotColor(shooter: Entity, base: string) {
+  return trailColor(shooter.cosmetics, performance.now() / 1000) ?? base;
+}
+
 export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): boolean {
   const t = now();
   const def = ws.def;
+  const col = shotColor(shooter, def.color);
   ws.consume(t);
   shooter.lastFiredAt = t;
   shooter.cloakUntil = 0; // attaquer révèle le Spectre
@@ -131,7 +138,7 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
       report(shooter, def.id, ctx, d);
       spawnProjectile({
         pos: ctx.origin.clone().addScaledVector(d, 0.6), visualFrom: muzzle.clone(), vel: d.multiplyScalar(def.projectileSpeed!),
-        shooterId: shooter.id, weaponId: def.id, damage: def.damage, color: def.color, gravity: 0, life: def.range / def.projectileSpeed! + 0.2,
+        shooterId: shooter.id, weaponId: def.id, damage: def.damage, color: col, gravity: 0, life: def.range / def.projectileSpeed! + 0.2,
       });
       return false;
     }
@@ -140,7 +147,7 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
       report(shooter, def.id, ctx, d);
       spawnProjectile({
         pos: ctx.origin.clone().addScaledVector(d, 0.6), visualFrom: muzzle.clone(), vel: d.multiplyScalar(def.projectileSpeed!),
-        shooterId: shooter.id, weaponId: def.id, damage: def.damage, color: def.color, gravity: -6, life: 3, splash: def.splashRadius,
+        shooterId: shooter.id, weaponId: def.id, damage: def.damage, color: col, gravity: -6, life: 3, splash: def.splashRadius,
       });
       return false;
     }
@@ -150,9 +157,9 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
       report(shooter, def.id, ctx, d, { c: charge });
       const hit = raycast(ctx.origin, d, def.range, shooter.body);
       const end = hit ? hit.point : ctx.origin.clone().addScaledVector(d, def.range);
-      fx.beam(muzzle, end, def.color, 0.04 + charge * 0.05, 0.45);
+      fx.beam(muzzle, end, col, 0.04 + charge * 0.05, 0.45);
       fx.beam(muzzle, end, '#7cc4ff', 0.12 + charge * 0.1, 0.25);
-      fx.sparks(end, def.color, 14, 7);
+      fx.sparks(end, col, 14, 7);
       if (hit?.entity && isEnemy(shooter, hit.entity)) {
         const hs = isHeadshot(hit.entity, hit.point);
         applyDamage(hit.entity, def.damage * (0.35 + 0.65 * charge) * (hs ? 1.5 : 1), {
@@ -165,7 +172,7 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
     }
     case 'fusion_blade': {
       report(shooter, def.id, ctx, ctx.dir);
-      fx.slash(ctx.origin.clone().addScaledVector(ctx.dir, 1.4), shooter.yaw, Math.asin(THREE.MathUtils.clamp(ctx.dir.y, -1, 1)), def.color);
+      fx.slash(ctx.origin.clone().addScaledVector(ctx.dir, 1.4), shooter.yaw, Math.asin(THREE.MathUtils.clamp(ctx.dir.y, -1, 1)), col);
       let touched = false;
       entities.forEach((e) => {
         if (!e.alive || !isEnemy(shooter, e)) return;
@@ -175,7 +182,7 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
         if (_tmp.normalize().dot(ctx.dir) < Math.cos((55 * Math.PI) / 180) && dist > 1.2) return;
         if (!hasLineOfSight(ctx.origin, e.position, shooter.body, e)) return;
         applyDamage(e, def.damage, { attackerId: shooter.id, cause: 'fusion_blade', from: ctx.origin });
-        fx.sparks(e.position, def.color, 16, 6);
+        fx.sparks(e.position, col, 16, 6);
         touched = true;
       });
       if (touched) shooter.stats.shotsHit++;
@@ -186,8 +193,8 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
       if (targets.length === 0) {
         const hit = raycast(ctx.origin, ctx.dir, def.range, shooter.body);
         const end = hit ? hit.point : ctx.origin.clone().addScaledVector(ctx.dir, def.range * 0.7);
-        fx.arc([muzzle, end], def.color, 0.08);
-        if (hit) fx.sparks(end, def.color, 4, 3);
+        fx.arc([muzzle, end], col, 0.08);
+        if (hit) fx.sparks(end, col, 4, 3);
         report(shooter, def.id, ctx, ctx.dir, { pts: [end] });
         return false;
       }
@@ -195,9 +202,9 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
       targets.forEach((e, i) => {
         pts.push(e.position.clone());
         applyDamage(e, def.damage * Math.pow(0.75, i), { attackerId: shooter.id, cause: 'arc_cannon', from: i === 0 ? ctx.origin : targets[i - 1].position });
-        fx.sparks(e.position, def.color, 5, 4);
+        fx.sparks(e.position, col, 5, 4);
       });
-      fx.arc(pts, def.color, 0.12);
+      fx.arc(pts, col, 0.12);
       report(shooter, def.id, ctx, ctx.dir, { pts: pts.slice(1) });
       shooter.stats.shotsHit++;
       return true;
@@ -211,6 +218,7 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
  */
 export function replayFire(shooter: Entity, f: { w: WeaponId; o: THREE.Vector3; d: THREE.Vector3; mz: THREE.Vector3; c?: number; pts?: THREE.Vector3[] }) {
   const def = WEAPONS[f.w];
+  const col = shotColor(shooter, def.color);
   shooter.lastFiredAt = now();
   shooter.cloakUntil = 0;
   playAt(`fire_${f.w}`, false, f.mz);
@@ -220,7 +228,7 @@ export function replayFire(shooter: Entity, f: { w: WeaponId; o: THREE.Vector3; 
       const splash = f.w === 'pulse_launcher';
       spawnProjectile({
         pos: f.o.clone().addScaledVector(f.d, 0.6), visualFrom: f.mz.clone(), vel: f.d.clone().multiplyScalar(def.projectileSpeed!),
-        shooterId: shooter.id, weaponId: f.w, damage: 0, color: def.color, gravity: splash ? -6 : 0,
+        shooterId: shooter.id, weaponId: f.w, damage: 0, color: col, gravity: splash ? -6 : 0,
         life: splash ? 3 : def.range / def.projectileSpeed! + 0.2, splash: splash ? def.splashRadius : undefined, cosmetic: true,
       });
       break;
@@ -229,19 +237,19 @@ export function replayFire(shooter: Entity, f: { w: WeaponId; o: THREE.Vector3; 
       const charge = f.c ?? 1;
       const hit = raycast(f.o, f.d, def.range, shooter.body);
       const end = hit ? hit.point : f.o.clone().addScaledVector(f.d, def.range);
-      fx.beam(f.mz, end, def.color, 0.04 + charge * 0.05, 0.45);
+      fx.beam(f.mz, end, col, 0.04 + charge * 0.05, 0.45);
       fx.beam(f.mz, end, '#7cc4ff', 0.12 + charge * 0.1, 0.25);
-      fx.sparks(end, def.color, 14, 7);
+      fx.sparks(end, col, 14, 7);
       break;
     }
     case 'fusion_blade':
-      fx.slash(f.o.clone().addScaledVector(f.d, 1.4), Math.atan2(-f.d.x, -f.d.z), Math.asin(THREE.MathUtils.clamp(f.d.y, -1, 1)), def.color);
+      fx.slash(f.o.clone().addScaledVector(f.d, 1.4), Math.atan2(-f.d.x, -f.d.z), Math.asin(THREE.MathUtils.clamp(f.d.y, -1, 1)), col);
       break;
     case 'arc_cannon': {
       const pts = [f.mz, ...(f.pts ?? [])];
       if (pts.length > 1) {
-        fx.arc(pts, def.color, pts.length > 2 ? 0.12 : 0.08);
-        pts.slice(1).forEach((p) => fx.sparks(p, def.color, 4, 3));
+        fx.arc(pts, col, pts.length > 2 ? 0.12 : 0.08);
+        pts.slice(1).forEach((p) => fx.sparks(p, col, 4, 3));
       }
       break;
     }

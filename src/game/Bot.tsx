@@ -1,4 +1,5 @@
 'use client';
+import { randomEquipped } from '@/lib/battlepass';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CapsuleCollider, RigidBody, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -105,6 +106,8 @@ export default function Bot({ id, name, team = 'none', classId, weaponId, defens
     return tex;
   }, [name, accent]);
 
+  const botCosmetics = useMemo(() => randomEquipped(id.split('').reduce((a, ch) => a + ch.charCodeAt(0), 0)), [id]);
+
   useEffect(() => {
     const c = world.createCharacterController(0.02);
     c.setUp({ x: 0, y: 1, z: 0 });
@@ -114,7 +117,7 @@ export default function Bot({ id, name, team = 'none', classId, weaponId, defens
     c.enableSnapToGround(0.35);
     ctrl.current = c;
 
-    const e = createEntity({ id, name, team, isBot: true, classId, weaponId, defenseId });
+    const e = createEntity({ id, name, team, isBot: true, classId, weaponId, defenseId, cosmetics: botCosmetics });
     e.weapon = new WeaponState(weaponId);
     e.body = body.current;
     e.position.set(spawn[0], spawn[1] + 0.92, spawn[2]);
@@ -223,6 +226,7 @@ export default function Bot({ id, name, team = 'none', classId, weaponId, defens
         if (s.strafeTimer <= 0) { s.strafe = Math.random() < 0.5 ? -1 : 1; s.strafeTimer = rand(0.5, 1.4); }
         wish.add(new THREE.Vector3(-to.z, 0, to.x).multiplyScalar(s.strafe * 0.9));
         e.yaw = Math.atan2(-to.x, -to.z);
+        e.pitch = Math.atan2(to.y, Math.hypot(to.x, to.z));
         if (!visible) {
           // poursuite par le graphe si la cible n'est plus visible
           if (s.path.length === 0 || s.pathIdx >= s.path.length) {
@@ -389,7 +393,7 @@ export default function Bot({ id, name, team = 'none', classId, weaponId, defens
       {alive && (
         <>
           <group ref={visual}>
-            <CharacterModel classId={classId} weaponId={weaponId} accent={accent} opacity={cloaked ? 0.06 : 1} />
+            <CharacterModel classId={classId} weaponId={weaponId} accent={team !== 'none' ? accent : undefined} opacity={cloaked ? 0.06 : 1} cosmetics={botCosmetics} entityId={id} />
           </group>
           <group ref={bar}>
             <sprite position={[0, 0.32, 0]} scale={[1.6, 0.3, 1]}>

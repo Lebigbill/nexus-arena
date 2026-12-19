@@ -3,6 +3,9 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { CLASSES, DEFENSES, WEAPONS, type ClassId, type DefenseId, type WeaponId } from '@/lib/game/config';
 import { useLoadout } from '@/store/loadout';
+import { useCosmetics } from '@/store/cosmetics';
+import { useAuth } from '@/store/auth';
+import { sanitizeEquipped, tierFromXp } from '@/lib/battlepass';
 import { PageTitle } from '@/components/ui/Panel';
 
 const CharacterPreview = dynamic(() => import('@/components/three/CharacterPreview'), {
@@ -23,6 +26,9 @@ function Bar({ label, value, max }: { label: string; value: number; max: number 
 
 export default function ArsenalPage() {
   const { classId, weaponId, defenseId, setClass, setWeapon, setDefense } = useLoadout();
+  const equipped = useCosmetics((s) => s.equipped);
+  const xp = useAuth((s) => s.profile?.xp);
+  const worn = sanitizeEquipped(equipped, xp === undefined ? 0 : tierFromXp(xp));
   const cls = CLASSES[classId];
   const weapon = WEAPONS[weaponId];
   const defense = DEFENSES[defenseId];
@@ -37,7 +43,7 @@ export default function ArsenalPage() {
         {/* Aperçu 3D */}
         <div className="lg:sticky lg:top-24 lg:self-start">
           <div className="panel h-[460px] p-0 overflow-hidden">
-            <CharacterPreview classId={classId} weaponId={weaponId} />
+            <CharacterPreview classId={classId} weaponId={weaponId} cosmetics={worn} />
             <div className="pointer-events-none absolute left-4 top-4">
               <p className="font-display text-2xl font-black uppercase" style={{ color: cls.color, textShadow: `0 0 12px ${cls.color}` }}>{cls.name}</p>
               <p className="font-display text-[11px] uppercase tracking-widest text-slate-400">{cls.role} · {weapon.name} · {defense.name}</p>

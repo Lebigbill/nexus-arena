@@ -1,4 +1,5 @@
 'use client';
+import { currentEquipped } from '@/store/cosmetics';
 import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import GameCanvas from '@/components/game/GameCanvas';
@@ -56,12 +57,13 @@ export default function RoomClient({ code, local }: { code: string; local: boole
         lobbyId = row.id;
         initialHost = row.host_id;
         settings = { name: row.name, map: row.map, mode: row.mode, duration: row.duration_min, maxPlayers: row.max_players, isPrivate: row.is_private };
-        me = { id: profile.id, name: profile.username, color: profile.avatar_color, rank: profile.rank, level: profile.level, cls: loadout.classId, wpn: loadout.weaponId, def: loadout.defenseId };
+        me = { id: profile.id, name: profile.username, color: profile.avatar_color, rank: profile.rank, level: profile.level, cls: loadout.classId, wpn: loadout.weaponId, def: loadout.defenseId, cos: currentEquipped() };
       } else {
         const g = guestIdentity();
         me = {
           id: profile?.id ?? g.id, name: profile?.username ?? g.name, color: profile?.avatar_color ?? '#00f0ff',
           rank: (profile?.rank ?? 'Bronze') as Rank, level: profile?.level ?? 1, cls: loadout.classId, wpn: loadout.weaponId, def: loadout.defenseId,
+          cos: currentEquipped(),
         };
         // en local, plusieurs onglets d'un même compte doivent rester distincts
         if (profile) me.id = `${profile.id.slice(0, 8)}-${g.id.slice(6)}`;
