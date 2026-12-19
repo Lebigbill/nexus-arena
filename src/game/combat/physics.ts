@@ -9,8 +9,12 @@ export const phys: { world: World | null; rapier: typeof RAPIER | null } = { wor
 export interface RayHit {
   point: THREE.Vector3;
   distance: number;
+  /** Normale de la surface touchée (monde). */
+  normal: THREE.Vector3;
   entity: Entity | null;
   collider: Collider;
+  /** Vrai si la surface appartient à un corps mobile (plateforme, joueur, objet). */
+  moving: boolean;
 }
 
 /** Raycast physique ; renvoie l'entité touchée si le collider appartient à une entité vivante. */
@@ -18,12 +22,13 @@ export function raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: numb
   const { world, rapier } = phys;
   if (!world || !rapier) return null;
   const ray = new rapier.Ray({ x: origin.x, y: origin.y, z: origin.z }, { x: dir.x, y: dir.y, z: dir.z });
-  const hit = world.castRay(ray, maxDist, true, undefined, undefined, undefined, exclude ?? undefined);
+  const hit = world.castRayAndGetNormal(ray, maxDist, true, undefined, undefined, undefined, exclude ?? undefined);
   if (!hit) return null;
   const point = origin.clone().addScaledVector(dir, hit.timeOfImpact);
-  const ud = hit.collider.parent()?.userData as { entityId?: string } | undefined;
+  const parent = hit.collider.parent();
+  const ud = parent?.userData as { entityId?: string } | undefined;
   const ent = ud?.entityId ? entities.get(ud.entityId) ?? null : null;
-  return { point, distance: hit.timeOfImpact, entity: ent && ent.alive ? ent : null, collider: hit.collider };
+  return { point, distance: hit.timeOfImpact, normal: new THREE.Vector3(hit.normal.x, hit.normal.y, hit.normal.z), entity: ent && ent.alive ? ent : null, collider: hit.collider, moving: !!parent && !parent.isFixed() };
 }
 
 const _d = new THREE.Vector3();

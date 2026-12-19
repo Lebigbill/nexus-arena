@@ -154,6 +154,9 @@ Sans cette étape, le lien de confirmation d'email renverrait vers `localhost`.
 - **Armes sculptées** : les cinq armes ont une carcasse, une crosse et une poignée taillées dans une silhouette de profil. La lame à fusion a une vraie forme effilée, un tranchant lumineux et une garde. Avec la lame, le bras gauche libre ne pend plus devant la caméra.
 - **Bonus** : cartouches en laiton et cuivre pour les munitions, trousse de soin laquée, sur un socle hexagonal métallique.
 - **Particules** : les étincelles de tir sont des points ronds et flous.
+- **Traces d'impact** : chaque tir qui touche le décor laisse une brûlure noire à contour irrégulier, orientée selon la surface. Son centre de métal chauffé passe de l'orange vif au rouge sombre en refroidissant. Les 96 dernières traces restent visibles (2 appels de rendu au total) ; rien ne s'affiche sur les joueurs ni sur les plateformes mobiles.
+- **Éclairage au tir** : la bouche du canon émet un bref éclair de lumière qui éclaire le décor (plus fort au railgun). Désactivé en qualité basse.
+- **Cœur du réacteur** (Le Noyau) : plasma animé avec cellules de convection et assombrissement du bord, couronne lumineuse, trois cardans de confinement en métal avec bobines, décharges électriques entre le plasma et les anneaux, faisceaux d'énergie qui s'estompent.
 - **Qualité élevée** : occlusion ambiante en pleine résolution, léger grain de film et légère aberration chromatique sur les bords.
 - **Rampes et passerelles** : elles s'arrêtent au bord des plateformes au lieu de s'y enfoncer. Les plateformes mobiles du Noyau font des allers-retours dans leur quart de cercle et ne croisent plus les rampes.
 

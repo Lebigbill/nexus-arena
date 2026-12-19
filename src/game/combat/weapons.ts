@@ -131,6 +131,7 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
   shooter.stats.shotsFired++;
   const muzzle = ctx.fxOrigin ?? ctx.origin;
   playAt(`fire_${def.id}`, shooter.isLocal, muzzle, shooter.isLocal ? 0.7 : 1);
+  if (def.id !== 'fusion_blade') fx.flash(muzzle, shotColor(shooter, def.color), def.id === 'railgun' ? 14 : 6, def.id === 'railgun' ? 10 : 6);
 
   switch (def.id) {
     case 'plasma': {
@@ -160,6 +161,7 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
       fx.beam(muzzle, end, col, 0.04 + charge * 0.05, 0.45);
       fx.beam(muzzle, end, '#7cc4ff', 0.12 + charge * 0.1, 0.25);
       fx.sparks(end, col, 14, 7);
+      fx.mark(hit, col, 0.5 + charge * 0.25);
       if (hit?.entity && isEnemy(shooter, hit.entity)) {
         const hs = isHeadshot(hit.entity, hit.point);
         applyDamage(hit.entity, def.damage * (0.35 + 0.65 * charge) * (hs ? 1.5 : 1), {
@@ -195,6 +197,7 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
         const end = hit ? hit.point : ctx.origin.clone().addScaledVector(ctx.dir, def.range * 0.7);
         fx.arc([muzzle, end], col, 0.08);
         if (hit) fx.sparks(end, col, 4, 3);
+        fx.mark(hit, col, 0.3);
         report(shooter, def.id, ctx, ctx.dir, { pts: [end] });
         return false;
       }
@@ -222,6 +225,7 @@ export function replayFire(shooter: Entity, f: { w: WeaponId; o: THREE.Vector3; 
   shooter.lastFiredAt = now();
   shooter.cloakUntil = 0;
   playAt(`fire_${f.w}`, false, f.mz);
+  if (f.w !== 'fusion_blade') fx.flash(f.mz, col, f.w === 'railgun' ? 14 : 6, f.w === 'railgun' ? 10 : 6);
   switch (f.w) {
     case 'plasma':
     case 'pulse_launcher': {
@@ -240,6 +244,7 @@ export function replayFire(shooter: Entity, f: { w: WeaponId; o: THREE.Vector3; 
       fx.beam(f.mz, end, col, 0.04 + charge * 0.05, 0.45);
       fx.beam(f.mz, end, '#7cc4ff', 0.12 + charge * 0.1, 0.25);
       fx.sparks(end, col, 14, 7);
+      fx.mark(hit, col, 0.5 + charge * 0.25);
       break;
     }
     case 'fusion_blade':

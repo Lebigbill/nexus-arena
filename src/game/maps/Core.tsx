@@ -83,18 +83,145 @@ let navCache: MapLayout['nav'] | null = null;
 
 // ---------------------------------------------------------------- cœur d'énergie
 
-function EnergyCore() {
+// Plasma du cœur : granulation turbulente animée, assombrissement du limbe.
+const PLASMA_NOISE = /* glsl */ `
+  vec3 h3(vec3 p){ p = vec3(dot(p,vec3(127.1,311.7,74.7)), dot(p,vec3(269.5,183.3,246.1)), dot(p,vec3(113.5,271.9,124.6))); return fract(sin(p)*43758.5453)*2.0-1.0; }
+  float gn(vec3 p){
+    vec3 i = floor(p), f = fract(p), u = f*f*(3.0-2.0*f);
+    return mix(mix(mix(dot(h3(i),f), dot(h3(i+vec3(1,0,0)),f-vec3(1,0,0)),u.x),
+                   mix(dot(h3(i+vec3(0,1,0)),f-vec3(0,1,0)), dot(h3(i+vec3(1,1,0)),f-vec3(1,1,0)),u.x),u.y),
+               mix(mix(dot(h3(i+vec3(0,0,1)),f-vec3(0,0,1)), dot(h3(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),
+                   mix(dot(h3(i+vec3(0,1,1)),f-vec3(0,1,1)), dot(h3(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z);
+  }
+  float fbm(vec3 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++){ s += a*gn(p); p = p*2.03 + 1.7; a *= 0.5; } return s; }
+`;
+
+function plasmaMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vP; varying vec3 vN; varying vec3 vV;
+      void main(){
+        vP = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime; varying vec3 vP; varying vec3 vN; varying vec3 vV;
+      ${PLASMA_NOISE}
+      void main(){
+        vec3 p = normalize(vP) * 2.2;
+        // déformation du domaine : flux convectif
+        vec3 w = vec3(fbm(p + uTime*0.12), fbm(p + vec3(5.2,1.3,2.8) - uTime*0.1), fbm(p + vec3(1.7,9.2,4.1) + uTime*0.08));
+        float n = fbm(p*1.6 + w*1.8 + uTime*0.05);
+        float cells = 0.5 + 0.5*n;
+        float mu = clamp(dot(vN, vV), 0.0, 1.0);
+        float limb = 0.55 + 0.45*pow(mu, 0.6);
+        vec3 deep = vec3(0.9, 0.18, 0.02);
+        vec3 mid = vec3(1.0, 0.55, 0.12);
+        vec3 hot = vec3(1.0, 0.92, 0.7);
+        vec3 col = mix(deep, mid, smoothstep(0.25, 0.55, cells));
+        col = mix(col, hot, smoothstep(0.55, 0.85, cells));
+        // filaments sombres entre les cellules
+        col *= 0.65 + 0.35*smoothstep(0.15, 0.4, cells);
+        gl_FragColor = vec4(col * limb * 1.15, 1.0);
+      }`,
+    toneMapped: false,
+  });
+}
+
+function coronaMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main(){
+        vP = position;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vN = normalize(mat3(modelMatrix) * normal);
+        vV = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      ${PLASMA_NOISE}
+      void main(){
+        float mu = abs(dot(vN, vV));
+        // halo : nul au bord extérieur, fort près du disque
+        float g = pow(mu, 2.2);
+        float flick = 0.75 + 0.5*fbm(normalize(vP)*3.0 + uTime*0.4);
+        vec3 col = mix(vec3(1.0,0.25,0.05), vec3(1.0,0.6,0.25), g) * g * flick;
+        gl_FragColor = vec4(col * 1.1, 1.0);
+      }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide, toneMapped: false,
+  });
+}
+
+/** Faisceau d'énergie doux : s'estompe sur les bords et vers l'extrémité. */
+function beamMaterial(color: string) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(color) } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv; varying float vFacing;
+      void main(){
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec3 n = normalize(mat3(modelMatrix) * normal);
+        vFacing = abs(dot(n, normalize(cameraPosition - wp.xyz)));
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime; uniform vec3 uColor; varying vec2 vUv; varying float vFacing;
+      void main(){
+        float along = smoothstep(0.0, 0.15, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+        float bands = 0.75 + 0.25*sin(vUv.y*60.0 - uTime*12.0);
+        float a = pow(vFacing, 1.5) * along * bands;
+        gl_FragColor = vec4(uColor * a * 0.7, 1.0);
+      }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+  });
+}
+
+const RING_RADII = [9, 11, 13];
+
+function EnergyCore({ quality }: { quality: Quality }) {
+  const plasma = useMemo(plasmaMaterial, []);
+  const corona = useMemo(coronaMaterial, []);
+  const beamUp = useMemo(() => beamMaterial('#ff9d3a'), []);
+  const beamDown = useMemo(() => beamMaterial('#ff5a1f'), []);
+  const ringMat = useMemo(() => pbrMaterial('metal', quality, { color: '#3a3438', metalness: 0.9, roughness: 0.9, repeat: [12, 1] }), [quality]);
+  const clampMat = useMemo(() => pbrMaterial('plate', quality, { color: '#26262c', metalness: 0.85, roughness: 0.8 }), [quality]);
   const inner = useRef<THREE.Mesh>(null);
-  const shell = useRef<THREE.Mesh>(null);
   const light = useRef<THREE.PointLight>(null);
   const rings = useRef<THREE.Group>(null);
+  const nextArc = useRef(0);
+  const _a = useMemo(() => new THREE.Vector3(), []);
   useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime;
-    const pulse = 1 + Math.sin(t * 2.2) * 0.05 + Math.sin(t * 7) * 0.015;
+    plasma.uniforms.uTime.value = t;
+    corona.uniforms.uTime.value = t;
+    beamUp.uniforms.uTime.value = t;
+    beamDown.uniforms.uTime.value = t;
+    const pulse = 1 + Math.sin(t * 2.2) * 0.03 + Math.sin(t * 7) * 0.01;
     inner.current?.scale.setScalar(pulse);
-    if (shell.current) shell.current.rotation.y = t * 0.3;
-    if (light.current) light.current.intensity = 380 + Math.sin(t * 2.2) * 80;
-    if (rings.current) rings.current.children.forEach((c, i) => { c.rotation.x = t * (0.3 + i * 0.15); c.rotation.y = t * (0.2 - i * 0.1); });
+    if (light.current) light.current.intensity = 380 + Math.sin(t * 2.2) * 80 + Math.sin(t * 23) * 15;
+    const rg = rings.current;
+    if (rg) rg.children.forEach((c, i) => { c.rotation.x = t * (0.3 + i * 0.15); c.rotation.y = t * (0.2 - i * 0.1); });
+    // décharges entre le plasma et les anneaux de confinement
+    if (rg && t > nextArc.current) {
+      nextArc.current = t + 0.25 + Math.random() * 0.9;
+      const ring = rg.children[Math.floor(Math.random() * rg.children.length)];
+      const r = RING_RADII[rg.children.indexOf(ring)] ?? 11;
+      const ang = Math.random() * Math.PI * 2;
+      ring.updateMatrixWorld();
+      const end = new THREE.Vector3(Math.cos(ang) * r, Math.sin(ang) * r, 0).applyMatrix4(ring.matrixWorld);
+      _a.copy(end).sub(CORE_POS).normalize();
+      const start = CORE_POS.clone().addScaledVector(_a, CORE_R * 0.98);
+      const mid = start.clone().lerp(end, 0.5).add(new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2));
+      fx.arc([start, mid, end], Math.random() < 0.7 ? '#ffb060' : '#9fe8ff', 0.12);
+    }
     // contact avec le cœur : désintégration
     if (simulationFrozen()) return;
     const dt = Math.min(delta, 0.05);
@@ -103,19 +230,29 @@ function EnergyCore() {
       if (e.position.distanceTo(CORE_POS) < CORE_R + 1.5) applyDamage(e, 250 * dt, { attackerId: null, cause: 'zone', ignoresShield: true });
     });
   });
+  const seg = quality === 'low' ? 32 : 64;
   return (
     <group position={CORE_POS}>
-      <mesh ref={inner}><sphereGeometry args={[CORE_R, 48, 32]} /><meshBasicMaterial color="#ffb347" toneMapped={false} /></mesh>
-      <mesh ref={shell} scale={1.18}><icosahedronGeometry args={[CORE_R, 2]} /><meshBasicMaterial color="#ff2bd6" wireframe transparent opacity={0.35} toneMapped={false} /></mesh>
-      <mesh scale={1.45}><sphereGeometry args={[CORE_R, 32, 16]} /><meshBasicMaterial color="#ff5a1f" transparent opacity={0.08} side={THREE.BackSide} depthWrite={false} toneMapped={false} /></mesh>
+      <mesh ref={inner} material={plasma}><sphereGeometry args={[CORE_R, seg, seg / 2]} /></mesh>
+      <mesh material={corona} scale={1.5}><sphereGeometry args={[CORE_R, 48, 24]} /></mesh>
+      {/* anneaux de confinement : cardans métalliques avec bobines et liseré émissif */}
       <group ref={rings}>
-        {[9, 11, 13].map((r, i) => (
-          <mesh key={i}><torusGeometry args={[r, 0.12, 6, 80]} /><meshBasicMaterial color={i === 1 ? '#00f0ff' : '#ff9d00'} toneMapped={false} /></mesh>
+        {RING_RADII.map((r, i) => (
+          <group key={i}>
+            <mesh material={ringMat} castShadow><torusGeometry args={[r, 0.32, 14, 96]} /></mesh>
+            <mesh><torusGeometry args={[r - 0.3, 0.05, 6, 96]} /><meshBasicMaterial color={i === 1 ? '#7fe8ff' : '#ffb060'} toneMapped={false} /></mesh>
+            {Array.from({ length: 6 }, (_, k) => {
+              const a = (k / 6) * Math.PI * 2;
+              return (
+                <mesh key={k} material={clampMat} geometry={rbox(1.1, 0.95, 0.95, 0.12)} position={[Math.cos(a) * r, Math.sin(a) * r, 0]} rotation={[0, 0, a]} />
+              );
+            })}
+          </group>
         ))}
       </group>
       {/* faisceaux vers le haut et le bas */}
-      <mesh position={[0, 30, 0]}><cylinderGeometry args={[1.2, 3, 50, 16, 1, true]} /><meshBasicMaterial color="#ff9d00" transparent opacity={0.25} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} /></mesh>
-      <mesh position={[0, -30, 0]}><cylinderGeometry args={[3, 1.2, 40, 16, 1, true]} /><meshBasicMaterial color="#ff2bd6" transparent opacity={0.2} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} /></mesh>
+      <mesh position={[0, 30, 0]} material={beamUp}><cylinderGeometry args={[1.2, 3, 50, 24, 1, true]} /></mesh>
+      <mesh position={[0, -30, 0]} rotation={[Math.PI, 0, 0]} material={beamDown}><cylinderGeometry args={[1.2, 3, 40, 24, 1, true]} /></mesh>
       <pointLight ref={light} color="#ff8a3a" intensity={400} distance={70} decay={1.6} />
     </group>
   );
@@ -304,7 +441,7 @@ export default function Core({ quality }: { quality: Quality }) {
       {[0, 1, 2, 3].map((k) => <OrbitPlatform key={k} phase={Math.PI / 4 + (k * Math.PI) / 2} />)}
       {OUTER.map((_, i) => <PlasmaLane key={i} index={i} />)}
       <Undersides />
-      <EnergyCore />
+      <EnergyCore quality={quality} />
       <Containment quality={quality} />
       {quality !== 'low' && <Motes count={quality === 'high' ? 600 : 300} color="#ff8a3a" size={0.05} box={40} rise={1.2} drift={0.8} glow />}
     </>

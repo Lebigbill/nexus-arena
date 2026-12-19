@@ -4,6 +4,51 @@ import { useMemo } from 'react';
 import * as THREE from 'three';
 import { softDotTexture } from './textures';
 import { fxQueue, type FxRequest } from './combat/fx';
+import { useSettings } from '@/store/settings';
+
+const DECAL_MAX = 96;
+
+/** Brûlure d'impact : centre noir, bord irrégulier, éclats rayonnants (alpha seul). */
+let scorchTex: THREE.Texture | null = null;
+function scorchTexture() {
+  if (scorchTex) return scorchTex;
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(S, S);
+  // bruit de valeur simple pour un contour irrégulier
+  const rnd = (x: number, y: number) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const noise = (x: number, y: number) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = rnd(xi, yi), b = rnd(xi + 1, yi), cc = rnd(xi, yi + 1), d = rnd(xi + 1, yi + 1);
+    return a + (b - a) * u + (cc - a) * v + (a - b - cc + d) * u * v;
+  };
+  const streaks = Array.from({ length: 9 }, () => ({ a: Math.random() * Math.PI * 2, w: 0.08 + Math.random() * 0.12, l: 0.55 + Math.random() * 0.4 }));
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = (x + 0.5) / S * 2 - 1, dy = (y + 0.5) / S * 2 - 1;
+    const r = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    const n = noise(x / 10, y / 10) * 0.6 + noise(x / 4, y / 4) * 0.4;
+    let a = 1 - smooth(0.18, 0.62 + (n - 0.5) * 0.35, r);
+    for (const st of streaks) {
+      let da = Math.abs(ang - st.a); da = Math.min(da, Math.PI * 2 - da);
+      a = Math.max(a, (1 - smooth(0, st.w * (1 - r), da)) * (1 - smooth(0.2, st.l, r)) * 0.7);
+    }
+    a *= 0.7 + n * 0.3;
+    const core = 1 - smooth(0, 0.22, r); // trou noir au centre
+    a = Math.min(1, a + core * 0.4);
+    const i = (y * S + x) * 4;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.round(18 * (1 - core));
+    img.data[i + 3] = Math.round(Math.max(0, Math.min(1, a * 1.15)) * 250);
+  }
+  g.putImageData(img, 0, 0);
+  scorchTex = new THREE.CanvasTexture(c);
+  scorchTex.colorSpace = THREE.SRGBColorSpace;
+  return scorchTex;
+}
+function smooth(e0: number, e1: number, x: number) { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); }
 
 const SPARK_MAX = 800;
 const BEAM_POOL = 24;
@@ -83,6 +128,44 @@ export default function FxLayer() {
       group.add(m);
       return { mesh: m, active: false, life: 0, max: 0.2 };
     });
+
+    // --- Traces d'impact persistantes : brûlure sombre + cœur de métal chauffé
+    const decalGeo = new THREE.PlaneGeometry(1, 1);
+    const scorch = new THREE.InstancedMesh(decalGeo, new THREE.MeshBasicMaterial({
+      map: scorchTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    }), DECAL_MAX);
+    const glow = new THREE.InstancedMesh(decalGeo, new THREE.MeshBasicMaterial({
+      map: softDotTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
+    }), DECAL_MAX);
+    for (const m of [scorch, glow]) {
+      m.frustumCulled = false;
+      m.count = 0;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      group.add(m);
+    }
+    scorch.renderOrder = 1;
+    glow.renderOrder = 2;
+    const zero = new THREE.Color(0, 0, 0);
+    for (let i = 0; i < DECAL_MAX; i++) glow.setColorAt(i, zero);
+    const decalHeat = new Float32Array(DECAL_MAX);
+    const decalHot = Array.from({ length: DECAL_MAX }, () => new THREE.Color());
+    let decalCursor = 0;
+    const _m = new THREE.Matrix4();
+    const _q = new THREE.Quaternion();
+    const _q2 = new THREE.Quaternion();
+    const _p = new THREE.Vector3();
+    const _sc = new THREE.Vector3();
+    const Z = new THREE.Vector3(0, 0, 1);
+    const _ember = new THREE.Color();
+
+    // --- Éclairs lumineux au tir et à l'impact (désactivés en qualité basse)
+    const flashLights = (useSettings.getState().quality === 'low' ? [] : [0, 1, 2]).map(() => {
+      const l = new THREE.PointLight('#ffffff', 0, 6, 2);
+      group.add(l);
+      return { light: l, life: 0, max: 0.06, peak: 0 };
+    });
+    let flashCursor = 0;
 
     // Lumière partagée pour les explosions
     const flash = new THREE.PointLight('#ff9d00', 0, 18, 2);
@@ -179,6 +262,36 @@ export default function FxLayer() {
           s.active = true; s.life = s.max = r.life; s.mesh.visible = true;
           break;
         }
+        case 'decal': {
+          const i = decalCursor;
+          decalCursor = (decalCursor + 1) % DECAL_MAX;
+          _q.setFromUnitVectors(Z, r.normal);
+          _q2.setFromAxisAngle(Z, Math.random() * Math.PI * 2);
+          _q.multiply(_q2);
+          _p.copy(r.pos).addScaledVector(r.normal, 0.012);
+          const sz = r.size * (0.85 + Math.random() * 0.3);
+          scorch.setMatrixAt(i, _m.compose(_p, _q, _sc.set(sz, sz, 1)));
+          _p.addScaledVector(r.normal, 0.004);
+          glow.setMatrixAt(i, _m.compose(_p, _q, _sc.set(sz * 0.55, sz * 0.55, 1)));
+          decalHeat[i] = 1;
+          // métal chauffé : blanc-jaune vers la couleur de l'arme
+          decalHot[i].set(r.color).lerp(new THREE.Color('#ff7a2a'), 0.7).multiplyScalar(1.8);
+          scorch.count = glow.count = Math.max(scorch.count, i + 1);
+          scorch.instanceMatrix.needsUpdate = glow.instanceMatrix.needsUpdate = true;
+          break;
+        }
+        case 'flash': {
+          if (!flashLights.length) break;
+          const f = flashLights[flashCursor];
+          flashCursor = (flashCursor + 1) % flashLights.length;
+          f.light.position.copy(r.pos);
+          f.light.color.set(r.color).lerp(new THREE.Color('#ffffff'), 0.35);
+          f.light.distance = r.range;
+          f.peak = r.intensity;
+          f.life = f.max = 0.07;
+          f.light.intensity = r.intensity;
+          break;
+        }
         case 'slash': {
           const s = take(slashes);
           s.mesh.position.copy(r.pos);
@@ -231,6 +344,21 @@ export default function FxLayer() {
         if (s.life <= 0) { s.active = false; s.core.visible = s.shell.visible = false; }
       }
       flash.intensity = Math.max(0, flash.intensity - dt * 240);
+      for (const f of flashLights) {
+        if (f.life <= 0) continue;
+        f.life -= dt;
+        f.light.intensity = f.life > 0 ? f.peak * (f.life / f.max) : 0;
+      }
+      let glowDirty = false;
+      for (let i = 0; i < scorch.count; i++) {
+        if (decalHeat[i] <= 0) continue;
+        decalHeat[i] = Math.max(0, decalHeat[i] - dt * 0.6);
+        const k = decalHeat[i] * decalHeat[i];
+        // le métal refroidit : orange vif → rouge sombre
+        glow.setColorAt(i, color.copy(decalHot[i]).multiplyScalar(k).lerp(_ember.setRGB(0.6, 0.05, 0).multiplyScalar(k), 1 - decalHeat[i]));
+        glowDirty = true;
+      }
+      if (glowDirty && glow.instanceColor) glow.instanceColor.needsUpdate = true;
       for (const s of rings) {
         if (!s.active) continue;
         s.life -= dt;

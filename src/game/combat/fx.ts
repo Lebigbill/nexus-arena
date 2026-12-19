@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { audio } from '@/game/audio/sound';
+import type { RayHit } from './physics';
 
 /**
  * File d'effets visuels : le gameplay pousse des requêtes, <FxLayer/> les consomme
@@ -11,7 +12,9 @@ export type FxRequest =
   | { kind: 'arc'; points: THREE.Vector3[]; color: string; life: number }
   | { kind: 'explosion'; pos: THREE.Vector3; radius: number; color: string }
   | { kind: 'ring'; pos: THREE.Vector3; radius: number; color: string; life: number }
-  | { kind: 'slash'; pos: THREE.Vector3; yaw: number; pitch: number; color: string };
+  | { kind: 'slash'; pos: THREE.Vector3; yaw: number; pitch: number; color: string }
+  | { kind: 'decal'; pos: THREE.Vector3; normal: THREE.Vector3; color: string; size: number }
+  | { kind: 'flash'; pos: THREE.Vector3; color: string; intensity: number; range: number };
 
 export const fxQueue: FxRequest[] = [];
 
@@ -31,6 +34,19 @@ export const fx = {
   },
   ring(pos: THREE.Vector3, radius: number, color: string, life = 0.6) {
     fxQueue.push({ kind: 'ring', pos: pos.clone(), radius, color, life });
+  },
+  /** Trace d'impact persistante sur une surface (brûlure + métal chauffé qui refroidit). */
+  decal(pos: THREE.Vector3, normal: THREE.Vector3, color: string, size = 0.35) {
+    fxQueue.push({ kind: 'decal', pos: pos.clone(), normal: normal.clone(), color, size });
+  },
+  /** Trace d'impact si le tir a touché le décor fixe (pas un joueur ni une plateforme mobile). */
+  mark(hit: RayHit | null | undefined, color: string, size = 0.35) {
+    if (!hit || hit.entity || hit.moving) return;
+    fxQueue.push({ kind: 'decal', pos: hit.point.clone(), normal: hit.normal.clone(), color, size });
+  },
+  /** Éclair de lumière dynamique bref (bouche du canon, impact). */
+  flash(pos: THREE.Vector3, color: string, intensity = 8, range = 7) {
+    fxQueue.push({ kind: 'flash', pos: pos.clone(), color, intensity, range });
   },
   slash(pos: THREE.Vector3, yaw: number, pitch: number, color: string) {
     fxQueue.push({ kind: 'slash', pos: pos.clone(), yaw, pitch, color });

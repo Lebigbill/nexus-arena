@@ -57,6 +57,7 @@ export function updateProjectiles(dt: number) {
       // le tireur est ignoré pendant les premières 0.15 s
       const hit = raycast(p.pos, _dir, len, p.age < 0.15 ? shooter?.body : null);
       if (hit) {
+        fx.mark(hit, p.color, p.splash ? 1.8 : 0.45);
         impact(p, hit.point, hit.entity);
         projectiles.splice(i, 1);
         continue;
