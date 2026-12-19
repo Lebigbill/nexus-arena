@@ -14,7 +14,7 @@ import { killByEnvironment } from './combat/damage';
 import { WeaponState, canTarget, fireWeapon } from './combat/weapons';
 import { hasLineOfSight, raycast } from './combat/physics';
 import {
-  activateEnergyShield, cloak, createCooldowns, deployHealDrone, deployHoloWall, deployTurret, phaseDodge, seismicCharge,
+  activateEnergyShield, cloak, createCooldowns, deflector, deployHealDrone, deployHoloWall, deployTurret, nanoRegen, overshield, phaseDodge, seismicCharge,
 } from './combat/abilities';
 import { fx } from './combat/fx';
 import { findPath, nearestNode } from './ai/nav';
@@ -31,7 +31,10 @@ const DIFF: Record<Difficulty, { reaction: number; aimError: number; burst: [num
 };
 
 /** Distance de combat préférée par arme. */
-const PREFERRED: Record<WeaponId, number> = { plasma: 16, railgun: 32, fusion_blade: 1.8, pulse_launcher: 14, arc_cannon: 8 };
+const PREFERRED: Record<WeaponId, number> = {
+  plasma: 16, railgun: 32, fusion_blade: 1.8, pulse_launcher: 14, arc_cannon: 8,
+  scatter_gun: 6, flux_smg: 10, burst_rifle: 24, disc_launcher: 14, ion_pistol: 14,
+};
 
 const RESPAWN = 4;
 const EYE = 0.65;
@@ -340,6 +343,9 @@ export default function Bot({ id, name, team = 'none', classId, weaponId, defens
       if (t >= c.defenseReadyAt && t - e.lastDamageAt < 0.5) {
         if (defenseId === 'energy_shield') activateEnergyShield(e, c);
         else if (defenseId === 'holo_wall' && e.hp < e.maxHp * 0.6) deployHoloWall(e, c);
+        else if (defenseId === 'nano_regen' && e.hp < e.maxHp * 0.6) nanoRegen(e, c);
+        else if (defenseId === 'overshield' && e.shield < e.maxShield * 0.3) overshield(e, c);
+        else if (defenseId === 'deflector') deflector(e, c);
         else if (defenseId === 'phase_dodge' && e.hp < e.maxHp * 0.5) {
           const side = new THREE.Vector3(Math.cos(e.yaw), 0, -Math.sin(e.yaw)).multiplyScalar(s.strafe);
           if (groundAhead(e.position, side, 6)) {

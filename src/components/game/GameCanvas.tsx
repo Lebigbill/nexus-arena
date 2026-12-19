@@ -2,7 +2,7 @@
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, N8AO, SMAA, Vignette, ChromaticAberration, Noise } from '@react-three/postprocessing';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { PerformanceMonitor } from '@react-three/drei';
 import * as THREE from 'three';
 import Player from '@/game/Player';
@@ -17,9 +17,9 @@ import type { Difficulty } from '@/game/Bot';
 import { useAuth } from '@/store/auth';
 import { input } from '@/game/input';
 import { getMap } from '@/game/maps';
-import { MAPS, type MapId } from '@/lib/game/config';
+import { MAPS, sanitizeLoadout, type MapId } from '@/lib/game/config';
 import { useGame } from '@/store/game';
-import { useLoadout } from '@/store/loadout';
+import { activeLoadout } from '@/store/loadout';
 import { useSettings } from '@/store/settings';
 import HUD from './HUD';
 import AudioSystem from '@/game/audio/AudioSystem';
@@ -64,11 +64,12 @@ export default function GameCanvas({ mapId, training, session }: { mapId: MapId;
   const container = useRef<HTMLDivElement>(null);
   const quality = useSettings((s) => s.quality);
   const fov = useSettings((s) => s.fov);
-  const loadout = useLoadout();
   // en ligne, l'équipement annoncé dans le salon fait foi
-  const classId = session ? session.me.cls : loadout.classId;
-  const weaponId = session ? session.me.wpn : loadout.weaponId;
-  const defenseId = session ? session.me.def : loadout.defenseId;
+  const loadout = useMemo(() => session
+    ? sanitizeLoadout(session.me.ld ?? { classId: session.me.cls, primary: session.me.wpn, defenseId: session.me.def })
+    : activeLoadout(),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  []);
   const map = getMap(mapId);
   const gravity = MAPS[map.id].gravity;
   const MapComponent = map.Component;
@@ -109,7 +110,7 @@ export default function GameCanvas({ mapId, training, session }: { mapId: MapId;
           <Physics gravity={[0, gravity, 0]} timeStep="vary">
             <MapComponent quality={quality} />
             <CombatSystem layout={map.layout} />
-            <Player name={username} team={team} classId={classId} weaponId={weaponId} defenseId={defenseId} layout={map.layout} gravity={gravity} />
+            <Player name={username} team={team} loadout={loadout} layout={map.layout} gravity={gravity} />
             <PlayerCombat />
             {training && <TrainingBots bots={training.bots} teams={session?.match?.teams} difficulty={training.difficulty} layout={map.layout} gravity={gravity} />}
             {session && <ModeSystem session={session} layout={map.layout} />}

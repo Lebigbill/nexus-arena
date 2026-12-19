@@ -3,18 +3,20 @@ import ViewArms from './ViewArms';
 import { currentEquipped } from '@/store/cosmetics';
 import { useFrame, useThree } from '@react-three/fiber';
 import { CapsuleCollider, RigidBody, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { KinematicCharacterController } from '@dimforge/rapier3d-compat';
 import { input } from './input';
 import { useGame } from '@/store/game';
 import { useSettings } from '@/store/settings';
-import { CLASSES, WEAPONS, type ClassId, type DefenseId, type WeaponId } from '@/lib/game/config';
+import { CLASSES, WEAPONS, type CustomLoadout, type WeaponId } from '@/lib/game/config';
+import { useLoadout } from '@/store/loadout';
+import { activeSession } from '@/net/session';
 import { WeaponModel } from '@/components/three/CharacterModel';
 import type { MapLayout } from './maps/types';
 import { createEntity, entities, now, pickSafeSpawn, resetEntityVitals, type Entity, type Team } from './combat/entities';
 import { killByEnvironment } from './combat/damage';
-import { WeaponState } from './combat/weapons';
+import { applyLoadout } from './combat/weapons';
 import { fx } from './combat/fx';
 import { raycast } from './combat/physics';
 import { projectiles } from './combat/projectiles';
@@ -76,9 +78,8 @@ export const localPlayer: PlayerHandle = {
 interface Props {
   name: string;
   team?: Team;
-  classId: ClassId;
-  weaponId: WeaponId;
-  defenseId: DefenseId;
+  /** Équipement personnalisé de départ. */
+  loadout: CustomLoadout;
   layout: MapLayout;
   gravity: number;
 }
@@ -87,7 +88,12 @@ const yawToward = (x: number, z: number) => Math.atan2(x, z);
 const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _muzzleLocal = new THREE.Vector3(0, 0.05, -0.55);
 
-export default function Player({ name, team = 'none', classId, weaponId, defenseId, layout, gravity }: Props) {
+export default function Player({ name, team = 'none', loadout, layout, gravity }: Props) {
+  // l'équipement peut changer à la réapparition
+  const [lo, setLo] = useState(loadout);
+  const classId = lo.classId;
+  const active = useGame((s) => s.activeWeapon) as WeaponId | null;
+  const weaponId: WeaponId = active && active in WEAPONS ? active : lo.primary;
   const cosmetics = useMemo(() => currentEquipped(), []);
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
@@ -125,8 +131,11 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
 
   // Enregistrement de l'entité de combat
   useEffect(() => {
-    const e = createEntity({ id: LOCAL_ID, name, team, isLocal: true, classId, weaponId, defenseId, cosmetics });
-    e.weapon = new WeaponState(weaponId);
+    const e = createEntity({ id: LOCAL_ID, name, team, isLocal: true, classId: lo.classId, weaponId: lo.primary, defenseId: lo.defenseId, cosmetics });
+    applyLoadout(e, lo);
+    e.hp = e.maxHp;
+    e.shield = e.maxShield;
+    useGame.getState().set({ activeWeapon: lo.primary, otherWeapon: lo.secondary, slot: 0, nextLoadout: null });
     e.applyImpulse = (v) => {
       localPlayer.impulse.add(v);
       localPlayer.controlLockUntil = now() + 0.35;
@@ -145,7 +154,7 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
     entities.set(LOCAL_ID, e);
     entityRef.current = e;
     look.current.yaw = yawToward(spawn[0], spawn[2]);
-    useGame.getState().resetRun(cls.hp, cls.shield, cls.energy);
+    useGame.getState().resetRun(e.maxHp, e.maxShield, e.maxEnergy);
     useGame.getState().set({ spectating: false, outOfZone: false });
     clearHazards();
     if (matchRules.spectator) {
@@ -172,7 +181,21 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
     vel.current.set(0, 0, 0);
     look.current.yaw = yawToward(s[0], s[2]);
     look.current.pitch = 0;
+    // nouvel équipement choisi pendant la mort
+    const next = useGame.getState().nextLoadout;
+    if (next !== null) {
+      const l = useLoadout.getState().loadouts[next];
+      if (l) {
+        applyLoadout(e, l);
+        setLo(l);
+        activeSession.current?.setLoadout(l);
+      }
+    }
+    e.slot = 0;
+    e.weapon = e.weapons[0] ?? e.weapon;
+    e.weaponId = e.weapon?.def.id ?? e.weaponId;
     resetEntityVitals(e);
+    useGame.getState().set({ nextLoadout: null, activeWeapon: e.weapons[0]?.def.id ?? null, otherWeapon: e.weapons[1]?.def.id ?? null, slot: 0, maxHp: e.maxHp, maxShield: e.maxShield });
     localPlayer.hoverUntil = 0;
     const g = useGame.getState();
     g.set({ hp: e.hp, shield: e.shield, energy: e.energy, killedBy: null, phase: input.locked ? 'playing' : 'paused' });
@@ -255,7 +278,7 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
     if (sprinting) { e.energy = Math.max(0, e.energy - SPRINT_DRAIN * dt); st.lastSprint = t; }
     else if (t - st.lastSprint > 1) e.energy = Math.min(e.maxEnergy, e.energy + ENERGY_REGEN * dt);
 
-    const speed = cls.speed * (sprinting ? SPRINT_MULT : 1) * (aiming ? 0.6 : 1);
+    const speed = cls.speed * e.speedMul * (sprinting ? SPRINT_MULT : 1) * (aiming ? 0.6 : 1);
     const locked = t < localPlayer.controlLockUntil;
     const accel = st.grounded && !locked ? GROUND_ACCEL : locked ? 1 : AIR_ACCEL;
     const k = 1 - Math.exp(-accel * dt);

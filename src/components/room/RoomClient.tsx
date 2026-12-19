@@ -7,14 +7,14 @@ import { PingBadge } from '@/components/game/OnlineHUD';
 import { LoadingOverlay } from '@/components/ui/LoadingScreen';
 import { PageTitle, Panel } from '@/components/ui/Panel';
 import RankBadge from '@/components/ui/RankBadge';
-import { CLASSES, DEFENSES, MAPS, MODES, TEAM_COLORS, WEAPONS, type ClassId, type DefenseId, type MapId, type ModeId, type WeaponId } from '@/lib/game/config';
+import { CLASSES, DEFENSES, MAPS, MODES, MODULES, TEAM_COLORS, WEAPONS, type MapId, type ModeId } from '@/lib/game/config';
 import { ENABLED_MAPS, ENABLED_MODES } from '@/lib/game/availability';
 import { getSupabase, supabaseConfigured } from '@/lib/supabase/client';
 import type { Rank } from '@/lib/supabase/types';
 import { DEFAULT_SETTINGS, NetSession } from '@/net/session';
 import type { PeerMeta, RoomSettings } from '@/net/protocol';
 import { useAuth } from '@/store/auth';
-import { useLoadout } from '@/store/loadout';
+import { activeLoadout, useLoadout } from '@/store/loadout';
 
 /** Identifiant invité stable par onglet (permet la reconnexion après rechargement). */
 function guestIdentity() {
@@ -57,13 +57,13 @@ export default function RoomClient({ code, local }: { code: string; local: boole
         lobbyId = row.id;
         initialHost = row.host_id;
         settings = { name: row.name, map: row.map, mode: row.mode, duration: row.duration_min, maxPlayers: row.max_players, isPrivate: row.is_private };
-        me = { id: profile.id, name: profile.username, color: profile.avatar_color, rank: profile.rank, level: profile.level, cls: loadout.classId, wpn: loadout.weaponId, def: loadout.defenseId, cos: currentEquipped() };
+        me = { id: profile.id, name: profile.username, color: profile.avatar_color, rank: profile.rank, level: profile.level, cls: loadout.classId, wpn: loadout.weaponId, def: loadout.defenseId, ld: activeLoadout(), cos: currentEquipped() };
       } else {
         const g = guestIdentity();
         me = {
           id: profile?.id ?? g.id, name: profile?.username ?? g.name, color: profile?.avatar_color ?? '#00f0ff',
           rank: (profile?.rank ?? 'Bronze') as Rank, level: profile?.level ?? 1, cls: loadout.classId, wpn: loadout.weaponId, def: loadout.defenseId,
-          cos: currentEquipped(),
+          ld: activeLoadout(), cos: currentEquipped(),
         };
         // en local, plusieurs onglets d'un même compte doivent rester distincts
         if (profile) me.id = `${profile.id.slice(0, 8)}-${g.id.slice(6)}`;
@@ -223,32 +223,24 @@ function Lobby({ session }: { session: NetSession }) {
 
 function LoadoutPanel({ session }: { session: NetSession }) {
   const lo = useLoadout();
-  const set = (cls: ClassId, wpn: WeaponId, def: DefenseId) => session.setLoadout(cls, wpn, def);
+  const pick = (i: number) => { lo.setActive(i); session.setLoadout(useLoadout.getState().loadouts[i]); };
+  const cur = lo.loadouts[lo.active];
   return (
     <Panel accent="magenta">
       <h2 className="mb-3 font-display text-sm uppercase tracking-[0.3em]">Équipement</h2>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className="block">
-          <span className="label-neon">Classe</span>
-          <select className="input-neon mt-1" value={session.me.cls} onChange={(e) => { const v = e.target.value as ClassId; lo.setClass(v); set(v, session.me.wpn, session.me.def); }}>
-            {Object.values(CLASSES).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </label>
-        <label className="block">
-          <span className="label-neon">Arme</span>
-          <select className="input-neon mt-1" value={session.me.wpn} onChange={(e) => { const v = e.target.value as WeaponId; lo.setWeapon(v); set(session.me.cls, v, session.me.def); }}>
-            {Object.values(WEAPONS).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-          </select>
-        </label>
-        <label className="block">
-          <span className="label-neon">Défense</span>
-          <select className="input-neon mt-1" value={session.me.def} onChange={(e) => { const v = e.target.value as DefenseId; lo.setDefense(v); set(session.me.cls, session.me.wpn, v); }}>
-            {Object.values(DEFENSES).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </select>
-        </label>
+      <div className="grid gap-2 sm:grid-cols-5">
+        {lo.loadouts.map((l, i) => (
+          <button key={i} className="select-card !p-2 text-left" data-active={i === lo.active} onClick={() => pick(i)}>
+            <span className="block truncate font-display text-[11px] font-bold uppercase" style={{ color: CLASSES[l.classId].color }}>{l.name}</span>
+            <span className="block truncate text-[10px] text-slate-400">{WEAPONS[l.primary].name}</span>
+            <span className="block truncate text-[10px] text-slate-500">{WEAPONS[l.secondary].name}</span>
+          </button>
+        ))}
       </div>
-      <p className="mt-3 text-xs text-slate-400">{CLASSES[session.me.cls].ability.name} · {CLASSES[session.me.cls].ability.description}</p>
-      <Link href="/arsenal" className="mt-2 inline-block text-xs text-cyan-neon hover:underline">Ouvrir l’Arsenal (aperçu 3D)</Link>
+      <p className="mt-3 text-xs text-slate-400">
+        <span style={{ color: CLASSES[cur.classId].color }}>{CLASSES[cur.classId].name}</span> · {DEFENSES[cur.defenseId].name} · {cur.modules.map((m) => MODULES[m].name).join(' · ') || 'aucun module'}
+      </p>
+      <Link href="/arsenal" className="mt-2 inline-block text-xs text-cyan-neon hover:underline">Modifier mes équipements dans l’Arsenal</Link>
     </Panel>
   );
 }

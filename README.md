@@ -213,6 +213,19 @@ Niveau *n* atteint à `100 × (n−1)^1,6` XP cumulés (niveau 100 max). Rangs :
 
 **Mise à jour d'une base existante** : le script `supabase/schema.sql` est idempotent, relancez-le simplement dans le SQL Editor (il ajoute les nouvelles colonnes et remplace l'ancienne signature de `submit_match_result`).
 
+## Arsenal : classes personnalisées
+
+La page **Arsenal** permet de créer 5 classes personnalisées (renommables) :
+
+- **classe** de personnage (4) ;
+- **arme principale** (7) : fusil à plasma, railgun, canon à arc, fusil à dispersion (9 plombs), mitraillette à flux, fusil à rafales (3 coups), lance-disques (2 ricochets) ;
+- **arme secondaire** (3) : pistolet ionique, lame à fusion, lanceur à impulsions ;
+- **2 accessoires par arme** : canon allongé, chargeur étendu, bobines surcadencées, cellules denses, crosse gyroscopique, chargeur rapide (seuls ceux compatibles avec l'arme sont proposés) ;
+- **défense** (8) : bouclier énergétique, armure réactive, esquive de phase, mur holographique, nano-réparation, surcharge de bouclier, champ déflecteur, amortisseurs cinétiques ;
+- **2 modules** passifs : mains agiles, servo-moteurs, blindage renforcé, condensateur, régénération rapide, surcadençage, récupérateur, visée stable.
+
+Les statistiques affichées tiennent compte des accessoires et des modules (gain en vert, perte en rouge). En partie : **1 / 2**, **X** ou la molette changent d'arme ; à l'écran de mort, **1 à 5** choisissent la classe de la prochaine réapparition. La classe active est aussi sélectionnable dans le salon. L'ancien équipement unique est converti automatiquement en première classe.
+
 ## Maps et modes
 
 | Map | Gravité | Particularité (synchronisée entre joueurs par l'horloge de partie) |
@@ -221,6 +234,10 @@ Niveau *n* atteint à `100 × (n−1)^1,6` XP cumulés (niveau 100 max). Rangs :
 | Station Orbitale Kepler | réduite (sauts plus hauts) | couloirs étroits, baies sur une planète ; les **sas** se dépressurisent toutes les 45 s (alerte 5 s avant) et aspirent dans l'espace |
 | Désert de Silice | martienne | verre rouge, ruines de colonie ; **tempête de sable** toutes les 100 s (≈ 25 s de visibilité réduite, alerte 10 s avant) |
 | Le Noyau | forte | plateformes autour du cœur (contact mortel), 4 plateformes **en orbite** qui transportent les joueurs, **coulées de plasma** sur 3 plateformes, qui changent toutes les 60 s (alerte 6 s avant) |
+| Serres d'Europa | faible (−11) | jungle hydroponique sous un dôme de verre, Jupiter dans le ciel ; 4 **geysers** projettent le joueur à ~9 m |
+| Station Abyssale | normale | hall de recherche à 11 000 m de fond, baies sur les abysses ; le **bassin central** s'électrifie 6 s toutes les 40 s (alerte 4 s avant), la passerelle reste sûre |
+| Chantier Orbital | très faible (−7) | coques de croiseurs en construction, 2 **nacelles de grue** qui font la navette entre les coques ; chute dans le vide = mort |
+| Forteresse Arctique | normale | bunkers, radars et fortifications dans la banquise ; **blizzard** toutes les 90 s (≈ 25 s de visibilité quasi nulle, alerte 10 s avant) |
 
 | Mode | Règle | Autorité |
 |---|---|---|

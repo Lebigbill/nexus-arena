@@ -68,7 +68,7 @@ create table if not exists public.lobbies (
   host_id       uuid not null references public.profiles(id) on delete cascade,
   is_private    boolean not null default false,
   map           text not null default 'neo_tokyo'
-                check (map in ('neo_tokyo','kepler_station','silica_desert','the_core')),
+                check (map in ('neo_tokyo','kepler_station','silica_desert','the_core','europa_gardens','abyssal_station','orbital_shipyard','arctic_fortress')),
   mode          text not null default 'deathmatch'
                 check (mode in ('deathmatch','team_deathmatch','core_capture','control_zone','last_survivor')),
   duration_min  integer not null default 10 check (duration_min between 3 and 30),
@@ -269,12 +269,14 @@ begin
   if p_mode not in ('deathmatch','team_deathmatch','core_capture','control_zone','last_survivor') then
     raise exception 'invalid mode';
   end if;
-  if p_map not in ('neo_tokyo','kepler_station','silica_desert','the_core') then
+  if p_map not in ('neo_tokyo','kepler_station','silica_desert','the_core','europa_gardens','abyssal_station','orbital_shipyard','arctic_fortress') then
     raise exception 'invalid map';
   end if;
   if p_class_id not in ('spectre','titan','technomancer','voltigeur')
-     or p_weapon_id not in ('plasma','railgun','fusion_blade','pulse_launcher','arc_cannon')
-     or p_defense_id not in ('energy_shield','reactive_armor','phase_dodge','holo_wall') then
+     or p_weapon_id not in ('plasma','railgun','fusion_blade','pulse_launcher','arc_cannon',
+                         'scatter_gun','flux_smg','burst_rifle','disc_launcher','ion_pistol')
+     or p_defense_id not in ('energy_shield','reactive_armor','phase_dodge','holo_wall',
+                          'nano_regen','overshield','deflector','kinetic_dampers') then
     raise exception 'invalid loadout';
   end if;
   if p_team is not null and p_team not in ('red','cyan') then p_team := null; end if;
@@ -418,6 +420,10 @@ alter table public.profiles      enable row level security;
 alter table public.player_stats  enable row level security;
 alter table public.mode_stats    enable row level security;
 alter table public.lobbies       enable row level security;
+-- maps ajoutées après coup : on remplace la contrainte des bases déjà installées
+alter table public.lobbies drop constraint if exists lobbies_map_check;
+alter table public.lobbies add constraint lobbies_map_check
+  check (map in ('neo_tokyo','kepler_station','silica_desert','the_core','europa_gardens','abyssal_station','orbital_shipyard','arctic_fortress'));
 alter table public.matches       enable row level security;
 alter table public.match_players enable row level security;
 

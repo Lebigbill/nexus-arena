@@ -51,8 +51,14 @@ function ProjectileMeshes() {
       if (n >= MAX_PROJ) break;
       dummy.position.copy(p.pos).add(p.visualOffset);
       dummy.lookAt(dummy.position.clone().add(p.vel));
-      const big = p.splash ? 2.6 : 1;
-      dummy.scale.set(big, big, p.splash ? 0.8 : 1.4);
+      if (p.weaponId === 'disc_launcher') {
+        // disque plat qui tourne sur lui-même
+        dummy.rotateZ(performance.now() / 40);
+        dummy.scale.set(3.2, 0.5, 0.35);
+      } else {
+        const big = p.splash ? 2.6 : p.weaponId === 'flux_smg' ? 0.8 : 1;
+        dummy.scale.set(big, big, p.splash ? 0.8 : 1.4);
+      }
       dummy.updateMatrix();
       m.setMatrixAt(n, dummy.matrix);
       m.setColorAt(n, color.set(p.color).multiplyScalar(3));
@@ -201,7 +207,14 @@ export default function CombatSystem({ layout }: { layout: MapLayout }) {
     entities.forEach((e) => {
       if (!e.alive || e.isRemote) return;
       // régénération du bouclier
-      if (t - e.lastDamageAt > SHIELD_REGEN_DELAY && e.shield < e.maxShield) e.shield = Math.min(e.maxShield, e.shield + SHIELD_REGEN_RATE * dt);
+      if (t - e.lastDamageAt > (e.regenDelay ?? SHIELD_REGEN_DELAY) && e.shield < e.maxShield) e.shield = Math.min(e.maxShield, e.shield + SHIELD_REGEN_RATE * dt);
+      // surcharge de bouclier : s'estompe à la fin de l'effet
+      if (e.shield > e.maxShield && t > e.overshieldUntil) e.shield = Math.max(e.maxShield, e.shield - 30 * dt);
+      // nano-réparation
+      if (t < e.regenUntil && e.hp < e.maxHp) {
+        e.hp = Math.min(e.maxHp, e.hp + e.regenRate * dt);
+        if (Math.random() < dt * 12) fx.sparks(e.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, Math.random() * 0.8, (Math.random() - 0.5) * 0.8)), '#5dff8a', 1, 1.5);
+      }
       if (e.bubble && e.bubble.until <= t) e.bubble = null;
       // bonus
       for (let i = 0; i < pickups.length; i++) {
@@ -213,7 +226,8 @@ export default function CombatSystem({ layout }: { layout: MapLayout }) {
           if (e.hp >= e.maxHp) continue;
           e.hp = Math.min(e.maxHp, e.hp + 50);
         } else if (p.type === 'ammo') {
-          e.weapon?.refill();
+          if (e.weapons.length) e.weapons.forEach((w) => w.refill());
+          else e.weapon?.refill();
         } else {
           e.boostUntil = t + 10;
         }

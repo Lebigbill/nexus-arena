@@ -7,16 +7,22 @@ import { useGame } from '@/store/game';
 import { input } from './input';
 import { LOCAL_ID, localPlayer } from './Player';
 import { entities, now } from './combat/entities';
-import { computeSpread, fireWeapon, type FireContext } from './combat/weapons';
+import { computeSpread, fireWeapon, switchWeapon, type FireContext } from './combat/weapons';
 import {
-  activateEnergyShield, cloak, createCooldowns, deployHealDrone, deployHoloWall, deployTurret, phaseDodge, seismicCharge,
+  activateEnergyShield, cloak, createCooldowns, deflector, deployHealDrone, deployHoloWall, deployTurret, nanoRegen, overshield, phaseDodge, seismicCharge,
 } from './combat/abilities';
 import { combatEvents } from './combat/events';
 import { audio } from '@/game/audio/sound';
 
 /** Recul visuel de l'arme / coup de recul de la visée (radians) par tir. */
-const KICK: Record<string, number> = { plasma: 0.25, railgun: 1.6, fusion_blade: 0, pulse_launcher: 1.1, arc_cannon: 0.12 };
-const PITCH_KICK: Record<string, number> = { plasma: 0.004, railgun: 0.035, fusion_blade: 0, pulse_launcher: 0.02, arc_cannon: 0.0015 };
+const KICK: Record<string, number> = {
+  plasma: 0.25, railgun: 1.6, fusion_blade: 0, pulse_launcher: 1.1, arc_cannon: 0.12,
+  scatter_gun: 1.8, flux_smg: 0.16, burst_rifle: 0.45, disc_launcher: 0.7, ion_pistol: 0.6,
+};
+const PITCH_KICK: Record<string, number> = {
+  plasma: 0.004, railgun: 0.035, fusion_blade: 0, pulse_launcher: 0.02, arc_cannon: 0.0015,
+  scatter_gun: 0.04, flux_smg: 0.0028, burst_rifle: 0.006, disc_launcher: 0.012, ion_pistol: 0.014,
+};
 const TECH_HOLD = 0.35; // maintien de E pour la tourelle
 
 /** Tir, capacité de classe et défense du joueur local. */
@@ -53,6 +59,12 @@ export default function PlayerCombat() {
           cause: causeName, headshot: ev.headshot, mine: ev.killerId === LOCAL_ID || ev.victimId === LOCAL_ID,
         });
         if (ev.killerId === LOCAL_ID) {
+          const me = entities.get(LOCAL_ID);
+          if (me?.modules.includes('scavenger') && me.weapon) {
+            me.weapon.reserve += me.weapon.def.magazine;
+            if (me.weapon.usesAmmo) me.weapon.ammo = me.weapon.def.magazine;
+            me.weapon.heat = 0;
+          }
           g.set({ kills: entities.get(LOCAL_ID)?.stats.kills ?? g.kills + 1 });
           g.showToast(ev.headshot ? 'Élimination · Tir à la tête' : `${victim?.name ?? ''} éliminé`);
         }
@@ -66,14 +78,29 @@ export default function PlayerCombat() {
   useFrame((_, delta) => {
     const e = entities.get(LOCAL_ID);
     if (!e || !e.weapon) return;
-    const ws = e.weapon;
-    const def = ws.def;
     const t = now();
     const dt = Math.min(delta, 0.05);
     const s = st.current;
     const c = cd.current;
-    ws.update(t, dt);
     const game = useGame.getState();
+
+    // ---- Changement d'arme (1 / 2 / molette / X) ------------------------
+    if (game.phase === 'playing' && e.alive && e.weapons.length > 1) {
+      let want = -1;
+      if (input.consume('weapon1')) want = 0;
+      else if (input.consume('weapon2')) want = 1;
+      else if (input.consume('swap')) want = 1 - e.slot;
+      if (want >= 0 && !s.charging && switchWeapon(e, want, t)) {
+        audio.play('reload', null, { volume: 0.35, rate: 1.8 });
+        game.set({ activeWeapon: e.weapon.def.id, otherWeapon: e.weapons[1 - e.slot]?.def.id ?? null, slot: e.slot });
+      }
+    }
+    const ws = e.weapon;
+    const def = ws.def;
+    ws.update(t, dt);
+    // l'arme rangée termine son refroidissement
+    e.weapons.forEach((w) => { if (w !== ws) w.update(t, dt); });
+    const swapping = t < e.switchUntil;
 
     const sb = input.isDown('scoreboard');
     if (sb !== game.scoreboardOpen) game.set({ scoreboardOpen: sb });
@@ -94,19 +121,26 @@ export default function PlayerCombat() {
         origin: localPlayer.eye.clone(),
         dir: localPlayer.forward.clone(),
         fxOrigin: localPlayer.muzzle.clone(),
-        spread: computeSpread(def.id, localPlayer.aiming, localPlayer.speed, localPlayer.grounded),
+        spread: computeSpread(def.id, localPlayer.aiming, localPlayer.speed, localPlayer.grounded) * (def.spreadMul ?? 1),
       });
       const shoot = (extra?: Partial<FireContext>) => {
         fireWeapon(e, ws, { ...ctx(), ...extra });
-        localPlayer.recoil = Math.min(2.5, localPlayer.recoil + KICK[def.id]);
-        localPlayer.pitchKick += PITCH_KICK[def.id] * (localPlayer.aiming ? 0.6 : 1);
+        const rm = def.recoilMul ?? 1;
+        localPlayer.recoil = Math.min(2.5, localPlayer.recoil + (KICK[def.id] ?? 0.3) * rm);
+        localPlayer.pitchKick += (PITCH_KICK[def.id] ?? 0.005) * rm * (localPlayer.aiming ? 0.6 : 1);
         localPlayer.flash = 1;
       };
 
       if (input.consumeFire()) s.semiBuffer = 0.15;
       else s.semiBuffer = Math.max(0, s.semiBuffer - dt);
 
-      if (def.id === 'railgun') {
+      if (swapping) {
+        s.charging = false;
+        ws.charge = 0;
+      } else if (def.burst && ws.inBurst) {
+        // rafale en cours : les tirs suivants partent seuls
+        if (ws.canFire(t)) shoot();
+      } else if (def.id === 'railgun') {
         // tir chargé : maintenir pour charger, relâcher pour tirer
         if (input.fire && ws.canFire(t)) {
           if (!s.charging) { s.charging = true; s.chargeStart = t; audio.play('charge', null, { volume: 0.6, jitter: 0 }); }
@@ -130,6 +164,8 @@ export default function PlayerCombat() {
         shoot();
       }
 
+      const abBefore = c.abilityReadyAt;
+      const defBefore = c.defenseReadyAt;
       // ---- Capacité de classe (E) ------------------------------------
       const ready = t >= c.abilityReadyAt;
       if (e.classId === 'technomancer') {
@@ -180,8 +216,17 @@ export default function PlayerCombat() {
             localPlayer.teleportTo(dest);
             break;
           }
+          case 'nano_regen': nanoRegen(e, c); break;
+          case 'overshield': overshield(e, c); break;
+          case 'deflector': deflector(e, c); break;
           case 'reactive_armor': game.showToast('Armure réactive : passive (-25 % dégâts)'); break;
+          case 'kinetic_dampers': game.showToast('Amortisseurs cinétiques : passifs'); break;
         }
+      }
+      // module Surcadençage : recharges plus courtes
+      if (e.cdMul !== 1) {
+        if (c.abilityReadyAt > abBefore) c.abilityReadyAt = t + (c.abilityReadyAt - t) * e.cdMul;
+        if (c.defenseReadyAt > defBefore) c.defenseReadyAt = t + (c.defenseReadyAt - t) * e.cdMul;
       }
     }
 
@@ -197,7 +242,7 @@ export default function PlayerCombat() {
         abilityCd: Math.max(0, c.abilityReadyAt - t), abilityActive: c.abilityActiveUntil > t,
         defenseCd: Math.max(0, c.defenseReadyAt - t), defenseActive: c.defenseActiveUntil > t,
         techMode: e.classId === 'technomancer' ? (s.eDownAt >= 0 && s.eDownAt !== Infinity ? 'turret' : 'drone') : null,
-        cloaked: e.cloakUntil > t, boosted: e.boostUntil > t,
+        cloaked: e.cloakUntil > t, boosted: e.boostUntil > t, maxShield: e.maxShield, maxHp: e.maxHp,
       });
     }
   });

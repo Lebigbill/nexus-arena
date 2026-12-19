@@ -52,6 +52,8 @@ export function applyDamage(target: Entity, raw: number, o: DamageOpts): number 
     return dmg;
   }
   if (target.defenseId === 'reactive_armor') dmg *= 0.75;
+  if (target.defenseId === 'kinetic_dampers' && (o.cause === 'pulse_launcher' || o.cause === 'explosion' || o.cause === 'ability')) dmg *= 0.5;
+  if (t < target.deflectUntil) dmg *= 0.5;
 
   // Bouclier énergétique : bulle frontale (angle ~70° de chaque côté)
   if (target.bubble && t < target.bubble.until && o.from) {

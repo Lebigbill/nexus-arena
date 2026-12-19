@@ -27,6 +27,14 @@ const PROFILES: Record<MapId, Profile> = {
   silica_desert: { bpm: 96, root: 46.25, scale: [0, 1, 4, 5, 7, 8, 10], progression: [0, 1, 0, 6], pad: 'sawtooth', lead: 'triangle', cutoff: 1100, swing: 0.06 },
   // réacteur : rapide, industriel
   the_core: { bpm: 124, root: 41.2, scale: [0, 1, 3, 5, 6, 8, 10], progression: [0, 0, 1, 5], pad: 'square', lead: 'sawtooth', cutoff: 1700, swing: 0 },
+  // serres : lydien lumineux, végétal
+  europa_gardens: { bpm: 92, root: 52, scale: [0, 2, 4, 6, 7, 9, 11], progression: [0, 4, 5, 3], pad: 'triangle', lead: 'sine', cutoff: 1000, swing: 0.05 },
+  // abysses : très lent, sourd
+  abyssal_station: { bpm: 76, root: 38.9, scale: [0, 2, 3, 7, 8], progression: [0, 3, 0, 4], pad: 'sine', lead: 'triangle', cutoff: 650, swing: 0 },
+  // chantier orbital : pulsé, mécanique
+  orbital_shipyard: { bpm: 112, root: 43.65, scale: [0, 2, 3, 5, 7, 9, 10], progression: [0, 3, 4, 3], pad: 'sawtooth', lead: 'square', cutoff: 1300, swing: 0.02 },
+  // arctique : mineur, tendu
+  arctic_fortress: { bpm: 100, root: 49, scale: [0, 2, 3, 5, 7, 8, 11], progression: [0, 5, 4, 0], pad: 'triangle', lead: 'sawtooth', cutoff: 1200, swing: 0 },
 };
 
 const semis = (root: number, s: number) => root * Math.pow(2, s / 12);

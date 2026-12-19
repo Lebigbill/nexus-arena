@@ -153,12 +153,14 @@ export default function NetSync({ session }: { session: NetSession }) {
     if (t < e.invulnUntil) f |= FLAG.invuln;
     if (t < e.boostUntil) f |= FLAG.boost;
     if (t < localPlayer.hoverUntil) f |= FLAG.hover;
+    if (t < e.deflectUntil) f |= FLAG.deflect;
+    if (t < e.regenUntil) f |= FLAG.regen;
     const p = e.position;
     const v = e.velocity;
     const st: [number, number, number] = [Math.round(e.stats.damage), e.stats.shotsFired, e.stats.shotsHit];
     session.sendTick({
       s: [r2(p.x), r2(p.y), r2(p.z), r2(v.x), r2(v.y), r2(v.z), r2(localPlayer.yaw), r2(localPlayer.pitch)],
-      h: Math.round(e.hp), sh: Math.round(e.shield), a: e.alive ? 1 : 0, f, b: Math.round(e.bubble?.hp ?? 0), st,
+      h: Math.round(e.hp), sh: Math.round(e.shield), a: e.alive ? 1 : 0, f, b: Math.round(e.bubble?.hp ?? 0), st, w: e.weaponId,
     });
     session.setHostOwnStats(st);
   });

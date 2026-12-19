@@ -15,6 +15,9 @@ export const KEYMAP = {
   defense: ['KeyF', 'KeyQ'], // F, ou la touche physique Q (= A en AZERTY)
   reload: ['KeyR'],
   scoreboard: ['Tab'],
+  weapon1: ['Digit1', 'Numpad1'],
+  weapon2: ['Digit2', 'Numpad2'],
+  swap: ['KeyX', 'Wheel'], // molette : pseudo-touche « Wheel »
 } as const;
 
 export type Action = keyof typeof KEYMAP;
@@ -60,6 +63,10 @@ class InputManager {
       if (e.button === 0) this.fire = false;
       if (e.button === 2) this.aim = false;
     };
+    const wheel = (e: WheelEvent) => {
+      if (!this.locked || Math.abs(e.deltaY) < 1) return;
+      this.pressed.add('Wheel');
+    };
     const ctx = (e: Event) => e.preventDefault();
     const plc = () => {
       this.locked = document.pointerLockElement === this.target;
@@ -75,6 +82,7 @@ class InputManager {
     window.addEventListener('mousedown', md);
     window.addEventListener('mouseup', mu);
     window.addEventListener('contextmenu', ctx);
+    window.addEventListener('wheel', wheel, { passive: true });
     window.addEventListener('blur', blur);
     document.addEventListener('pointerlockchange', plc);
     this.listeners = [
@@ -84,6 +92,7 @@ class InputManager {
       () => window.removeEventListener('mousedown', md),
       () => window.removeEventListener('mouseup', mu),
       () => window.removeEventListener('contextmenu', ctx),
+      () => window.removeEventListener('wheel', wheel),
       () => window.removeEventListener('blur', blur),
       () => document.removeEventListener('pointerlockchange', plc),
     ];

@@ -1,13 +1,13 @@
 'use client';
 import { getSupabase } from '@/lib/supabase/client';
-import { MODES } from '@/lib/game/config';
+import { MODES, type CustomLoadout, type WeaponId } from '@/lib/game/config';
 import {
   INTERP_DELAY, STALE_AFTER,
   type ChatMsg, type MatchState, type NetEvent, type NetTeam, type PeerMeta, type RoomMessage, type RoomSettings, type ScoreRow, type TickMsg,
 } from './protocol';
 import { LocalTransport, SupabaseTransport, type ConnStatus, type Transport } from './transport';
 
-export interface Snapshot { t: number; recv: number; s: number[]; h: number; sh: number; a: 0 | 1; f: number; b: number }
+export interface Snapshot { t: number; recv: number; s: number[]; h: number; sh: number; a: 0 | 1; f: number; b: number; w?: WeaponId }
 
 export interface Peer {
   meta: PeerMeta;
@@ -202,7 +202,7 @@ export class NetSession {
 
   // ---------------------------------------------------------------- salon
   setReady(ready: boolean) { this.updateMeta({ ready }); }
-  setLoadout(cls: PeerMeta['cls'], wpn: PeerMeta['wpn'], def: PeerMeta['def']) { this.updateMeta({ cls, wpn, def }); }
+  setLoadout(l: CustomLoadout) { this.updateMeta({ cls: l.classId, wpn: l.primary, def: l.defenseId, ld: l }); }
 
   updateSettings(patch: Partial<RoomSettings>) {
     if (!this.isHost) return;
@@ -505,7 +505,7 @@ export class NetSession {
     peer.offset = Math.min(...peer.offsetSamples);
     const last = peer.snaps[peer.snaps.length - 1];
     if (!last || tk.t > last.t) {
-      peer.snaps.push({ t: tk.t, recv, s: tk.s, h: tk.h, sh: tk.sh, a: tk.a, f: tk.f, b: tk.b });
+      peer.snaps.push({ t: tk.t, recv, s: tk.s, h: tk.h, sh: tk.sh, a: tk.a, f: tk.f, b: tk.b, w: tk.w });
       if (peer.snaps.length > 30) peer.snaps.shift();
     }
     if (tk.m && tk.i === this.hostId && !this.isHost) {

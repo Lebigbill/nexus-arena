@@ -57,6 +57,11 @@ export const GRIPS: Record<WeaponId, { grip: [number, number, number]; fore: [nu
   pulse_launcher: { grip: [0, -0.13, 0.0], fore: [0, -0.11, 0.2] },
   arc_cannon: { grip: [0, -0.1, -0.02], fore: [0, -0.1, 0.18] },
   fusion_blade: { grip: [0, 0, 0], fore: null },
+  scatter_gun: { grip: [0, -0.1, -0.02], fore: [0, -0.09, 0.26] },
+  flux_smg: { grip: [0, -0.1, 0.0], fore: [0, -0.1, 0.13] },
+  burst_rifle: { grip: [0, -0.09, -0.01], fore: [0, -0.07, 0.24] },
+  disc_launcher: { grip: [0, -0.13, -0.02], fore: [0, -0.11, 0.18] },
+  ion_pistol: { grip: [0, -0.09, -0.02], fore: [0, -0.11, -0.02] },
 };
 
 // ---------------------------------------------------------------- géométries partagées
@@ -425,6 +430,20 @@ const ARC_BODY: [number, number][] = [[-0.12, -0.06], [-0.12, 0.05], [-0.06, 0.0
 const ARC_STOCK: [number, number][] = [[-0.3, -0.09], [-0.3, 0.03], [-0.24, 0.045], [-0.1, 0.035], [-0.1, -0.04], [-0.16, -0.035], [-0.22, -0.09]];
 const ARC_GRIP: [number, number][] = [[-0.06, -0.065], [0.01, -0.065], [0.0, -0.19], [-0.04, -0.2], [-0.08, -0.18]];
 
+// fusil à dispersion : carcasse massive, double canon superposé, pompe
+const SCATTER_BODY: [number, number][] = [[-0.1, -0.06], [-0.1, 0.06], [-0.04, 0.075], [0.22, 0.075], [0.26, 0.06], [0.26, -0.02], [0.2, -0.065], [0.05, -0.07], [0.0, -0.075], [-0.06, -0.07]];
+const SCATTER_STOCK: [number, number][] = [[-0.34, -0.1], [-0.34, 0.035], [-0.28, 0.05], [-0.09, 0.045], [-0.09, -0.04], [-0.18, -0.035], [-0.26, -0.1]];
+// mitraillette : compacte, chargeur vertical, crosse rétractée
+const SMG_BODY: [number, number][] = [[-0.06, -0.05], [-0.06, 0.055], [-0.02, 0.065], [0.24, 0.06], [0.28, 0.035], [0.28, -0.02], [0.22, -0.05], [0.04, -0.05]];
+const SMG_STOCK: [number, number][] = [[-0.24, -0.05], [-0.24, 0.035], [-0.2, 0.04], [-0.05, 0.03], [-0.05, 0.0], [-0.2, 0.005], [-0.21, -0.05]];
+// fusil à rafales : bullpup allongé, garde-main ventilé
+const BURST_BODY: [number, number][] = [[-0.26, -0.07], [-0.26, 0.05], [-0.2, 0.065], [0.36, 0.06], [0.44, 0.04], [0.45, -0.01], [0.4, -0.045], [0.12, -0.05], [0.06, -0.07], [-0.12, -0.075], [-0.2, -0.085]];
+// lance-disques : bras d'éjection plats de part et d'autre d'un tambour
+const DISC_BODY: [number, number][] = [[-0.12, -0.06], [-0.12, 0.05], [-0.05, 0.07], [0.3, 0.05], [0.36, 0.02], [0.36, -0.03], [0.28, -0.06], [0.04, -0.07], [-0.06, -0.07]];
+// pistolet ionique : glissière + carcasse
+const PISTOL_SLIDE: [number, number][] = [[-0.06, 0.0], [-0.06, 0.05], [-0.04, 0.06], [0.17, 0.055], [0.19, 0.035], [0.19, 0.0]];
+const PISTOL_FRAME: [number, number][] = [[-0.05, -0.01], [0.16, -0.01], [0.16, -0.03], [0.06, -0.035], [0.03, -0.06], [-0.05, -0.04]];
+
 /** Lame : silhouette effilée (vue de face), cœur sombre, tranchant lumineux, halo. */
 function bladeGeo(w: number, len: number, thick: number) {
   const sh = new THREE.Shape();
@@ -513,6 +532,92 @@ export function WeaponModel({ weaponId, cosmetics }: { weaponId: WeaponId; cosme
           <mesh material={m.dark} position={[0, -0.09, 0.18]} geometry={rbox(0.05, 0.05, 0.1, 0.35)} />
           {[-0.068, 0.068].map((x) => (
             <mesh key={x} material={m.neon} position={[x, 0.02, 0.1]} geometry={rbox(0.004, 0.02, 0.3)} />
+          ))}
+        </group>
+      );
+    case 'scatter_gun':
+      return (
+        <group>
+          <mesh material={m.body} castShadow geometry={profileBody(SCATTER_BODY, 0.08)} />
+          <mesh material={m.dark} geometry={profileBody(SCATTER_STOCK, 0.055)} />
+          <mesh material={m.grip} position={[0, -0.11, -0.02]} rotation={[0.25, 0, 0]} geometry={rbox(0.05, 0.14, 0.065)} />
+          {/* double canon superposé */}
+          {[0.035, -0.02].map((y) => (
+            <mesh key={y} material={m.dark} position={[0, y, 0.45]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.027, 0.027, 0.42, 14]} /></mesh>
+          ))}
+          {/* pompe */}
+          <mesh material={m.grip} position={[0, -0.075, 0.3]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.036, 0.036, 0.16, 12]} /></mesh>
+          {[0.25, 0.29, 0.33].map((z) => (
+            <mesh key={z} material={m.dark} position={[0, -0.075, z]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.037, 0.004, 6, 14]} /></mesh>
+          ))}
+          <mesh material={m.neon} position={[0, 0.035, 0.665]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.027, 0.005, 6, 14]} /></mesh>
+          <mesh material={m.neon} position={[0, 0.076, 0.1]} geometry={rbox(0.03, 0.006, 0.2)} />
+        </group>
+      );
+    case 'flux_smg':
+      return (
+        <group>
+          <mesh material={m.body} castShadow geometry={profileBody(SMG_BODY, 0.064)} />
+          <mesh material={m.dark} geometry={profileBody(SMG_STOCK, 0.04)} />
+          <mesh material={m.grip} position={[0, -0.1, 0.0]} rotation={[0.2, 0, 0]} geometry={rbox(0.045, 0.13, 0.055)} />
+          <mesh material={m.dark} position={[0, -0.12, 0.13]} rotation={[-0.12, 0, 0]} geometry={rbox(0.035, 0.17, 0.05)} />
+          <mesh material={m.dark} position={[0, 0.0, 0.34]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.022, 0.026, 0.13, 12]} /></mesh>
+          <mesh material={m.neon} position={[0, 0, 0.405]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.022, 0.005, 6, 14]} /></mesh>
+          {[-0.033, 0.033].map((x) => (
+            <mesh key={x} material={m.neon} position={[x, 0.01, 0.12]} geometry={rbox(0.004, 0.012, 0.18)} />
+          ))}
+          <mesh material={m.dark} position={[0, 0.075, 0.08]} geometry={rbox(0.03, 0.025, 0.1)} />
+        </group>
+      );
+    case 'burst_rifle':
+      return (
+        <group>
+          <mesh material={m.body} castShadow geometry={profileBody(BURST_BODY, 0.07)} />
+          <mesh material={m.grip} position={[0, -0.1, -0.01]} rotation={[0.25, 0, 0]} geometry={rbox(0.05, 0.14, 0.06)} />
+          <mesh material={m.dark} position={[0, -0.1, -0.16]} rotation={[-0.15, 0, 0]} geometry={rbox(0.04, 0.12, 0.07)} />
+          {/* lunette */}
+          <mesh material={m.dark} position={[0, 0.1, 0.08]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.026, 0.03, 0.2, 14]} /></mesh>
+          <mesh material={m.neon} position={[0, 0.1, 0.182]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.02, 0.02, 0.006, 14]} /></mesh>
+          {/* garde-main ventilé */}
+          {[0.2, 0.25, 0.3, 0.35].map((z) => (
+            <mesh key={z} material={m.dark} position={[0, -0.035, z]} geometry={rbox(0.074, 0.02, 0.02)} />
+          ))}
+          <mesh material={m.dark} position={[0, 0.0, 0.53]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.018, 0.022, 0.16, 12]} /></mesh>
+          {[0.58, 0.6].map((z) => (
+            <mesh key={z} material={m.neon} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.02, 0.004, 6, 12]} /></mesh>
+          ))}
+          {[-0.036, 0.036].map((x) => (
+            <mesh key={x} material={m.neon} position={[x, 0.02, 0.1]} geometry={rbox(0.004, 0.012, 0.22)} />
+          ))}
+        </group>
+      );
+    case 'disc_launcher':
+      return (
+        <group>
+          <mesh material={m.body} castShadow geometry={profileBody(DISC_BODY, 0.07)} />
+          <mesh material={m.dark} geometry={profileBody(PULSE_STOCK, 0.05)} />
+          <mesh material={m.grip} geometry={profileBody(PULSE_GRIP, 0.05)} />
+          {/* tambour */}
+          <mesh material={m.dark} position={[0, 0.0, 0.08]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.085, 0.085, 0.1, 18]} /></mesh>
+          <mesh material={m.neon} position={[0, 0.0, 0.08]} rotation={[0, 0, Math.PI / 2]}><torusGeometry args={[0.085, 0.006, 6, 24]} /></mesh>
+          {/* bras d'éjection */}
+          {[-0.06, 0.06].map((x) => (
+            <mesh key={x} material={m.body} position={[x, 0.0, 0.38]} geometry={rbox(0.018, 0.1, 0.3)} />
+          ))}
+          {/* disque chargé */}
+          <mesh material={m.neon} position={[0, 0.0, 0.42]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.07, 0.07, 0.012, 20]} /></mesh>
+        </group>
+      );
+    case 'ion_pistol':
+      return (
+        <group>
+          <mesh material={m.body} castShadow geometry={profileBody(PISTOL_SLIDE, 0.045)} />
+          <mesh material={m.dark} geometry={profileBody(PISTOL_FRAME, 0.042)} />
+          <mesh material={m.grip} position={[0, -0.1, -0.02]} rotation={[0.3, 0, 0]} geometry={rbox(0.042, 0.13, 0.055)} />
+          <mesh material={m.dark} position={[0, 0.025, 0.2]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.014, 0.016, 0.04, 10]} /></mesh>
+          <mesh material={m.neon} position={[0, 0.025, 0.22]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.014, 0.003, 6, 12]} /></mesh>
+          {[-0.024, 0.024].map((x) => (
+            <mesh key={x} material={m.neon} position={[x, 0.03, 0.06]} geometry={rbox(0.003, 0.008, 0.12)} />
           ))}
         </group>
       );

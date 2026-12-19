@@ -4,6 +4,8 @@ import { entities, isEnemy, type Entity } from './entities';
 import { applyDamage } from './damage';
 import { fx } from './fx';
 import { hasLineOfSight, raycast } from './physics';
+import { now } from './entities';
+import { playAt } from '@/game/audio/sound';
 
 export interface Projectile {
   pos: THREE.Vector3;
@@ -18,6 +20,8 @@ export interface Projectile {
   life: number;
   age: number;
   splash?: number;
+  /** Rebonds restants sur le décor. */
+  bounces?: number;
   /** Projectile rejoué d'un joueur distant : purement visuel. */
   cosmetic?: boolean;
 }
@@ -27,7 +31,7 @@ const MAX = 256;
 
 export function spawnProjectile(p: {
   pos: THREE.Vector3; visualFrom?: THREE.Vector3; vel: THREE.Vector3; shooterId: string; weaponId: WeaponId;
-  damage: number; color: string; gravity: number; life: number; splash?: number; cosmetic?: boolean;
+  damage: number; color: string; gravity: number; life: number; splash?: number; cosmetic?: boolean; bounces?: number;
 }) {
   if (projectiles.length >= MAX) projectiles.shift();
   projectiles.push({
@@ -48,6 +52,12 @@ export function updateProjectiles(dt: number) {
     p.age += dt;
     p.life -= dt;
     p.vel.y += p.gravity * dt;
+    // champ déflecteur : les projectiles ennemis qui approchent sont pulvérisés
+    if (deflected(p)) {
+      fx.sparks(p.pos, '#ffd23f', 10, 5);
+      projectiles.splice(i, 1);
+      continue;
+    }
     _step.copy(p.vel).multiplyScalar(dt);
     const len = _step.length();
     const shooter = entities.get(p.shooterId);
@@ -56,6 +66,18 @@ export function updateProjectiles(dt: number) {
       _dir.copy(_step).divideScalar(len);
       // le tireur est ignoré pendant les premières 0.15 s
       const hit = raycast(p.pos, _dir, len, p.age < 0.15 ? shooter?.body : null);
+      if (hit && !hit.entity && p.bounces && p.bounces > 0) {
+        // ricochet : réflexion de la vitesse sur la normale de la surface
+        p.bounces--;
+        const vn = p.vel.dot(hit.normal);
+        p.vel.addScaledVector(hit.normal, -2 * vn).multiplyScalar(0.92);
+        p.pos.copy(hit.point).addScaledVector(hit.normal, 0.06);
+        p.visualOffset.set(0, 0, 0);
+        fx.sparks(hit.point, p.color, 8, 5);
+        fx.mark(hit, p.color, 0.3);
+        playAt('ricochet', false, hit.point);
+        continue;
+      }
       if (hit) {
         fx.mark(hit, p.color, p.splash ? 1.8 : 0.45);
         impact(p, hit.point, hit.entity);
@@ -87,6 +109,19 @@ function impact(p: Projectile, point: THREE.Vector3, target: Entity | null) {
   }
 }
 
+/** Le projectile entre-t-il dans le champ déflecteur d'un ennemi du tireur ? */
+function deflected(p: Projectile) {
+  const t = now();
+  const shooter = entities.get(p.shooterId);
+  let hit = false;
+  entities.forEach((e) => {
+    if (hit || !e.alive || e.deflectUntil <= t || e.id === p.shooterId) return;
+    if (shooter && !isEnemy(shooter, e)) return;
+    if (e.position.distanceToSquared(p.pos) < 2.6 * 2.6) hit = true;
+  });
+  return hit;
+}
+
 const _kb = new THREE.Vector3();
 /** Explosion à dégâts de zone, avec recul (permet le rocket-jump à 30 % de dégâts). */
 export function explode(p: Projectile, point: THREE.Vector3) {
@@ -106,7 +141,7 @@ export function explode(p: Projectile, point: THREE.Vector3) {
     const falloff = 1 - (d / r) * 0.6;
     _kb.copy(e.position).sub(point).normalize().multiplyScalar(13 * (1 - d / r));
     _kb.y = Math.max(_kb.y, 4 * (1 - d / r));
-    e.applyImpulse?.(_kb.clone().multiplyScalar(self ? 1.3 : 1));
+    e.applyImpulse?.(_kb.clone().multiplyScalar((self ? 1.3 : 1) * (e.defenseId === 'kinetic_dampers' ? 0.4 : 1)));
     if (self) {
       applyDamage(e, p.damage * falloff * 0.3, { attackerId: null, cause: 'explosion', from: point });
     } else {

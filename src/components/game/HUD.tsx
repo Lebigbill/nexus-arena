@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useGame } from '@/store/game';
 import { useLoadout } from '@/store/loadout';
 import { useSettings } from '@/store/settings';
-import { CLASSES, DEFENSES, MAPS, WEAPONS, type MapId } from '@/lib/game/config';
+import { CLASSES, DEFENSES, MAPS, WEAPONS, type MapId, type WeaponId } from '@/lib/game/config';
 import { input } from '@/game/input';
 import { LOCAL_ID, localPlayer } from '@/game/Player';
 import { entities, isCloaked, now } from '@/game/combat/entities';
@@ -20,7 +20,7 @@ function Crosshair() {
   const speed = useGame((s) => s.speed);
   const charge = useGame((s) => s.charge);
   const hit = useGame((s) => s.hitmarker);
-  const { weaponId } = useLoadout();
+  const weaponId = useActiveWeapon();
   const [showHit, setShowHit] = useState(false);
   useEffect(() => {
     if (!hit) return;
@@ -134,13 +134,30 @@ function Abilities() {
   );
 }
 
-function WeaponPanel() {
+/** Arme en main (le HUD suit le changement d'arme). */
+function useActiveWeapon(): WeaponId {
   const { weaponId } = useLoadout();
+  const active = useGame((s) => s.activeWeapon);
+  return active && active in WEAPONS ? (active as WeaponId) : weaponId;
+}
+
+function WeaponPanel() {
+  const weaponId = useActiveWeapon();
+  const other = useGame((s) => s.otherWeapon);
+  const slot = useGame((s) => s.slot);
   const { ammo, reserve, heat, overheated, reloading } = useGame();
   const w = WEAPONS[weaponId];
+  const o = other && other in WEAPONS ? WEAPONS[other as WeaponId] : null;
   return (
     <div className="pointer-events-none absolute bottom-6 right-6 w-64 text-right">
-      <p className="font-display text-lg font-bold uppercase" style={{ color: w.color, textShadow: `0 0 10px ${w.color}` }}>{w.name}</p>
+      {o && (
+        <p className="font-display text-[10px] uppercase tracking-widest text-slate-500">
+          <span className="mr-1 border border-white/20 px-1">{slot === 0 ? 2 : 1}</span>{o.name}
+        </p>
+      )}
+      <p className="font-display text-lg font-bold uppercase" style={{ color: w.color, textShadow: `0 0 10px ${w.color}` }}>
+        {o && <span className="mr-2 border border-current px-1 text-xs align-middle">{slot + 1}</span>}{w.name}
+      </p>
       {w.magazine > 0 ? (
         <p className="font-display text-5xl font-black leading-none">
           <span className={ammo <= w.magazine * 0.25 ? 'text-danger' : ''}>{ammo}</span>
@@ -414,6 +431,37 @@ function DeathScreen() {
       {spectating
         ? <p className="mt-4 font-display text-sm uppercase tracking-[0.3em] text-slate-300">Éliminé de la partie · mode spectateur</p>
         : <p className="mt-4 font-display text-sm uppercase tracking-[0.3em] text-slate-300">Réapparition dans {left.toFixed(1)} s</p>}
+      {!spectating && <RespawnLoadouts />}
+    </div>
+  );
+}
+
+/** Choix de l'équipement de la prochaine réapparition (touches 1 à 5). */
+function RespawnLoadouts() {
+  const lo = useLoadout();
+  const next = useGame((s) => s.nextLoadout);
+  const chosen = next ?? lo.active;
+  useEffect(() => {
+    const kd = (e: KeyboardEvent) => {
+      const m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+      if (!m) return;
+      const i = +m[1] - 1;
+      useLoadout.getState().setActive(i);
+      useGame.getState().set({ nextLoadout: i });
+    };
+    window.addEventListener('keydown', kd);
+    return () => window.removeEventListener('keydown', kd);
+  }, []);
+  return (
+    <div className="mt-8 flex gap-2">
+      {lo.loadouts.map((l, i) => (
+        <div key={i} className={`w-36 border px-3 py-2 text-left ${i === chosen ? 'border-cyan-neon bg-cyan-neon/15' : 'border-white/15 bg-black/50'}`}>
+          <p className="font-display text-[10px] text-slate-400">{i + 1}</p>
+          <p className="truncate font-display text-xs font-bold uppercase" style={{ color: CLASSES[l.classId].color }}>{l.name}</p>
+          <p className="truncate text-[10px] text-slate-300">{WEAPONS[l.primary].name}</p>
+          <p className="truncate text-[10px] text-slate-500">{WEAPONS[l.secondary].name}</p>
+        </div>
+      ))}
     </div>
   );
 }
@@ -483,7 +531,7 @@ export default function HUD({ mapId, requestedMap, layout, session }: { mapId: M
   if (phase === 'loading') return <LoadingOverlay label={`Chargement · ${MAPS[mapId].name}`} />;
 
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden text-white">
+    <div className="hud-legible pointer-events-none absolute inset-0 overflow-hidden text-white">
       <ScreenEffects />
       {session ? <OnlineTopBar session={session} /> : <TopBar mapId={mapId} />}
       {session && <ConnectionBanner session={session} />}

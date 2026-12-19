@@ -21,6 +21,10 @@ const ENV: Record<MapId, { sky: string; ground: string; key: string; rim: string
   kepler_station: { sky: '#cfe6ff', ground: '#1a2236', key: '#ffffff', rim: '#7cc4ff', intensity: 1.0 },
   silica_desert: { sky: '#ffb070', ground: '#5a2410', key: '#ffd9a0', rim: '#ff5a1f', intensity: 1.1 },
   the_core: { sky: '#ff7a2a', ground: '#2a0612', key: '#ffb347', rim: '#ff2bd6', intensity: 0.95 },
+  europa_gardens: { sky: '#dff6ff', ground: '#16301a', key: '#fff2d6', rim: '#5dff8a', intensity: 1.05 },
+  abyssal_station: { sky: '#3a8cff', ground: '#020a14', key: '#7fe8ff', rim: '#00ffd5', intensity: 0.8 },
+  orbital_shipyard: { sky: '#fff4e0', ground: '#05070c', key: '#ffb347', rim: '#7cc4ff', intensity: 1.0 },
+  arctic_fortress: { sky: '#e9f3ff', ground: '#8a9cb0', key: '#ffffff', rim: '#4fa8ff', intensity: 1.15 },
 };
 
 export function MapEnvironment({ mapId, quality }: { mapId: MapId; quality: Quality }) {

@@ -63,7 +63,7 @@ export function seismicCharge(e: Entity, cd: CooldownState) {
     if (d > RADIUS) return;
     _v.copy(o.position).sub(e.position).setY(0).normalize().multiplyScalar(16 * (1 - d / RADIUS) + 6);
     _v.y = 7;
-    o.applyImpulse?.(_v.clone());
+    o.applyImpulse?.(_v.clone().multiplyScalar(o.defenseId === 'kinetic_dampers' ? 0.4 : 1));
     applyDamage(o, 40, { attackerId: e.id, cause: 'ability', from: e.position });
   });
   cd.abilityReadyAt = t + CLASSES.titan.ability.cooldown;
@@ -134,4 +134,38 @@ export function deployHoloWall(e: Entity, cd: CooldownState) {
   if (e.isLocal) netHooks.onDeploy({ kind: 'wall', pos: [p.x, p.y - 0.9, p.z], yaw: e.yaw, dur: d.duration!, color: d.color });
   cd.defenseActiveUntil = t + d.duration!;
   cd.defenseReadyAt = t + d.cooldown;
+}
+
+/** Nano-réparation : soin progressif (appliqué par CombatSystem). */
+export function nanoRegen(e: Entity, cd: CooldownState) {
+  const d = DEFENSES.nano_regen;
+  const t = now();
+  e.regenUntil = t + d.duration!;
+  e.regenRate = d.value! / d.duration!;
+  playAt('heal', e.isLocal, e.position);
+  fx.sparks(e.position, d.color, 24, 3);
+  cd.defenseActiveUntil = e.regenUntil;
+  cd.defenseReadyAt = t + d.cooldown;
+}
+
+/** Surcharge : bouclier plein + 50 points temporaires. */
+export function overshield(e: Entity, cd: CooldownState) {
+  const d = DEFENSES.overshield;
+  const t = now();
+  e.shield = e.maxShield + d.value!;
+  e.overshieldUntil = t + d.duration!;
+  audio.play('bubble', e.isLocal ? null : e.position, { rate: 1.2 });
+  fx.ring(e.position.clone().add(new THREE.Vector3(0, -0.85, 0)), 2.2, d.color, 0.5);
+  cd.defenseActiveUntil = e.overshieldUntil;
+  cd.defenseReadyAt = t + d.cooldown;
+}
+
+/** Champ déflecteur : pulvérise les projectiles ennemis proches, dégâts restants ÷2. */
+export function deflector(e: Entity, cd: CooldownState) {
+  const d = DEFENSES.deflector;
+  const t = now();
+  e.deflectUntil = t + d.duration!;
+  audio.play('wall', e.isLocal ? null : e.position, { rate: 2, volume: 0.6 });
+  cd.defenseActiveUntil = e.deflectUntil;
+  cd.defenseReadyAt = t + d.duration! + d.cooldown;
 }

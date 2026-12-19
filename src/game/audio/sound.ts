@@ -17,7 +17,7 @@ const MAX_VOICES = 28;
 
 /** Intervalle minimal entre deux lectures du même son (évite la saturation). */
 const MIN_GAP: Partial<Record<SoundId, number>> = {
-  hit: 0.05, headshot: 0.05, fire_plasma: 0.03, fire_arc_cannon: 0.05, hurt: 0.12, jet: 0.22, ui_hover: 0.04,
+  hit: 0.05, headshot: 0.05, fire_plasma: 0.03, fire_arc_cannon: 0.05, fire_flux_smg: 0.02, fire_burst_rifle: 0.02, hurt: 0.12, jet: 0.22, ui_hover: 0.04,
   explosion: 0.04, empty: 0.15, bubble: 0.1,
 };
 

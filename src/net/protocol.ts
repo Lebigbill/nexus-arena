@@ -1,5 +1,5 @@
 import type { Equipped } from '@/lib/battlepass';
-import type { ClassId, DefenseId, MapId, ModeId, WeaponId } from '@/lib/game/config';
+import type { ClassId, CustomLoadout, DefenseId, MapId, ModeId, WeaponId } from '@/lib/game/config';
 import type { Rank } from '@/lib/supabase/types';
 
 /** Fréquence d'envoi de l'état des joueurs. */
@@ -30,6 +30,8 @@ export interface PeerMeta {
   cls: ClassId;
   wpn: WeaponId;
   def: DefenseId;
+  /** Équipement personnalisé complet (armes, accessoires, modules). */
+  ld?: CustomLoadout;
   ready: boolean;
   joinedAt: number;
   phase: 'lobby' | 'playing';
@@ -40,7 +42,7 @@ export interface PeerMeta {
 }
 
 /** Bits du champ `f` d'un tick. */
-export const FLAG = { cloak: 1, bubble: 2, invuln: 4, boost: 8, hover: 16 } as const;
+export const FLAG = { cloak: 1, bubble: 2, invuln: 4, boost: 8, hover: 16, deflect: 32, regen: 64 } as const;
 
 export type V3 = [number, number, number];
 
@@ -66,6 +68,7 @@ export interface TickMsg {
   b: number;           // PV de la bulle
   p: number;           // ping (ms)
   st: [number, number, number]; // dégâts, tirs, touches (cumul de la partie)
+  w?: WeaponId;        // arme en main
   e?: NetEvent[];
   m?: MatchState;      // hôte uniquement, ~1 Hz
 }

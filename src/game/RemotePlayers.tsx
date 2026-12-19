@@ -5,7 +5,8 @@ import { CapsuleCollider, RigidBody, type RapierRigidBody } from '@react-three/r
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import CharacterModel from '@/components/three/CharacterModel';
-import { TEAM_COLORS } from '@/lib/game/config';
+import { TEAM_COLORS, WEAPONS, sanitizeLoadout, type WeaponId } from '@/lib/game/config';
+import { fx } from './combat/fx';
 import { FLAG, type PeerMeta } from '@/net/protocol';
 import type { NetSession } from '@/net/session';
 import { createEntity, entities, isEnemy, now, type Entity } from './combat/entities';
@@ -40,19 +41,28 @@ function RemoteAvatar({ session, meta, team }: { session: NetSession; meta: Peer
   const entRef = useRef<Entity | null>(null);
   const [visible, setVisible] = useState(false);
   const [cloaked, setCloaked] = useState(false);
+  const [held, setHeld] = useState<WeaponId>(meta.wpn);
+  const deflectMesh = useRef<THREE.Mesh>(null);
   const camera = useThree((s) => s.camera);
   const accent = team !== 'none' ? TEAM_COLORS[team] : meta.color;
   const nameTex = useMemo(() => nameTexture(meta.name, accent), [meta.name, accent]);
 
   useEffect(() => {
     const e = createEntity({ id: meta.id, name: meta.name, team, isRemote: true, classId: meta.cls, weaponId: meta.wpn, defenseId: meta.def, cosmetics: sanitizeEquipped(meta.cos) });
+    // PV et bouclier max selon les modules de son équipement
+    if (meta.ld) {
+      const l = sanitizeLoadout(meta.ld);
+      e.maxHp += l.modules.includes('plating') ? 20 : 0;
+      e.maxShield += l.modules.includes('capacitor') ? 25 : 0;
+      e.modules = l.modules;
+    }
     e.alive = false;
     e.position.set(0, HIDDEN_Y, 0);
     e.applyImpulse = (v) => netHooks.sendImpulse(meta.id, v);
     entities.set(meta.id, e);
     entRef.current = e;
     return () => { if (entities.get(meta.id) === e) entities.delete(meta.id); };
-  }, [meta.id, meta.name, meta.cls, meta.wpn, meta.def, meta.cos, team]);
+  }, [meta.id, meta.name, meta.cls, meta.wpn, meta.def, meta.cos, meta.ld, team]);
 
   useFrame(() => {
     const e = entRef.current;
@@ -79,6 +89,10 @@ function RemoteAvatar({ session, meta, team }: { session: NetSession; meta: Peer
       e.invulnUntil = f & FLAG.invuln ? t + 0.25 : 0;
       e.boostUntil = f & FLAG.boost ? t + 0.25 : 0;
       e.bubble = f & FLAG.bubble ? { hp: last.b, until: t + 0.25 } : null;
+      e.deflectUntil = f & FLAG.deflect ? t + 0.25 : 0;
+      e.regenUntil = f & FLAG.regen ? t + 0.25 : 0;
+      // arme en main
+      if (last.w && last.w in WEAPONS && last.w !== held) { setHeld(last.w); e.weaponId = last.w; }
       if (!e.alive) b.setTranslation({ x, y, z }, true);
     } else {
       b.setNextKinematicTranslation({ x: 0, y: HIDDEN_Y, z: 0 });
@@ -109,6 +123,12 @@ function RemoteAvatar({ session, meta, team }: { session: NetSession; meta: Peer
       shFill.current.scale.x = r;
       shFill.current.position.x = -0.6 + 0.6 * r;
     }
+    if (deflectMesh.current) {
+      const on = e.deflectUntil > t && e.alive;
+      deflectMesh.current.visible = on;
+      if (on) { deflectMesh.current.position.copy(e.position); deflectMesh.current.rotation.y = t * 3; }
+    }
+    if (e.regenUntil > t && Math.random() < 0.3) fx.sparks(e.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, Math.random() * 0.8, (Math.random() - 0.5) * 0.8)), '#5dff8a', 1, 1.5);
     if (bubbleMesh.current) {
       const on = !!e.bubble;
       bubbleMesh.current.visible = on;
@@ -128,7 +148,7 @@ function RemoteAvatar({ session, meta, team }: { session: NetSession; meta: Peer
       {visible && (
         <>
           <group ref={visual}>
-            <CharacterModel classId={meta.cls} weaponId={meta.wpn} accent={team !== 'none' ? accent : undefined} opacity={cloaked ? 0.06 : 1} cosmetics={meta.cos} entityId={meta.id} />
+            <CharacterModel classId={meta.cls} weaponId={held} accent={team !== 'none' ? accent : undefined} opacity={cloaked ? 0.06 : 1} cosmetics={meta.cos} entityId={meta.id} />
           </group>
           <group ref={bar}>
             <sprite position={[0, 0.32, 0]} scale={[1.6, 0.3, 1]}>
@@ -138,6 +158,10 @@ function RemoteAvatar({ session, meta, team }: { session: NetSession; meta: Peer
             <mesh ref={hpFill} position={[0, 0.08, 0.001]}><planeGeometry args={[1.2, 0.1]} /><meshBasicMaterial color={accent} toneMapped={false} /></mesh>
             <mesh ref={shFill} position={[0, -0.02, 0.001]}><planeGeometry args={[1.2, 0.04]} /><meshBasicMaterial color="#00f0ff" toneMapped={false} /></mesh>
           </group>
+          <mesh ref={deflectMesh} visible={false}>
+            <icosahedronGeometry args={[1.5, 2]} />
+            <meshBasicMaterial color="#ffd23f" wireframe transparent opacity={0.25} depthWrite={false} />
+          </mesh>
           <mesh ref={bubbleMesh} visible={false}>
             <sphereGeometry args={[1.2, 20, 12, -Math.PI * 0.4 - Math.PI / 2, Math.PI * 0.8, Math.PI * 0.15, Math.PI * 0.7]} />
             <meshBasicMaterial color="#00f0ff" transparent opacity={0.22} side={THREE.DoubleSide} depthWrite={false} toneMapped={false} />

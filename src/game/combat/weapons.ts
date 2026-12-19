@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { trailColor } from '@/lib/battlepass';
-import { WEAPONS, type WeaponDef, type WeaponId } from '@/lib/game/config';
+import { CLASSES, WEAPONS, buildWeaponDef, type CustomLoadout, type WeaponDef, type WeaponId } from '@/lib/game/config';
 import { entities, isCloaked, isEnemy, now, type Entity } from './entities';
 import { applyDamage } from './damage';
 import { fx } from './fx';
@@ -24,9 +24,11 @@ export class WeaponState {
   nextFireAt = 0;
   lastShotAt = 0;
   charge = 0;   // 0..1 (railgun)
+  /** Tirs déjà partis dans la rafale en cours. */
+  burstShot = 0;
 
-  constructor(id: WeaponId) {
-    this.def = WEAPONS[id];
+  constructor(id: WeaponId | WeaponDef) {
+    this.def = typeof id === 'string' ? WEAPONS[id] : id;
     this.ammo = this.def.magazine;
     this.reserve = this.def.magazine * 4;
   }
@@ -58,8 +60,16 @@ export class WeaponState {
     if (this.usesHeat && t - this.lastShotAt > HEAT_COOL_DELAY) this.heat = Math.max(0, this.heat - HEAT_COOL_RATE * dt);
   }
 
+  /** Une rafale est en cours : le tir continue sans nouvel appui. */
+  get inBurst() { return this.burstShot > 0; }
+
   consume(t = now()) {
     this.nextFireAt = t + 1 / this.def.fireRate;
+    if (this.def.burst) {
+      this.burstShot++;
+      if (this.burstShot < this.def.burst && (!this.usesAmmo || this.ammo > 1)) this.nextFireAt = t + (this.def.burstInterval ?? 0.07);
+      else this.burstShot = 0;
+    }
     this.lastShotAt = t;
     if (this.usesAmmo) {
       this.ammo--;
@@ -75,12 +85,49 @@ export class WeaponState {
   }
 
   refill() {
+    this.burstShot = 0;
     this.ammo = this.def.magazine;
     this.reserve = this.def.magazine * 4;
     this.heat = 0;
     this.reloadEndsAt = 0;
     this.overheatedUntil = 0;
   }
+}
+
+/**
+ * Équipe une entité avec un équipement personnalisé : deux armes (accessoires et
+ * modules appliqués), défense, et effets passifs des modules.
+ */
+export function applyLoadout(e: Entity, l: CustomLoadout) {
+  const cls = CLASSES[l.classId];
+  e.classId = l.classId;
+  e.defenseId = l.defenseId;
+  e.modules = [...l.modules];
+  e.weapons = [
+    new WeaponState(buildWeaponDef(l.primary, l.primaryAtt, l.modules)),
+    new WeaponState(buildWeaponDef(l.secondary, l.secondaryAtt, l.modules)),
+  ];
+  e.slot = 0;
+  e.weapon = e.weapons[0];
+  e.weaponId = l.primary;
+  e.maxHp = cls.hp + (l.modules.includes('plating') ? 20 : 0);
+  e.maxShield = cls.shield + (l.modules.includes('capacitor') ? 25 : 0);
+  e.maxEnergy = cls.energy;
+  e.speedMul = l.modules.includes('servos') ? 1.08 : 1;
+  e.cdMul = l.modules.includes('overclock') ? 0.75 : 1;
+  e.regenDelay = l.modules.includes('fast_regen') ? 2 : 4;
+}
+
+/** Change d'arme en main (0 = principale, 1 = secondaire). Renvoie vrai si l'arme a changé. */
+export function switchWeapon(e: Entity, slot: number, t = now()) {
+  if (slot === e.slot || !e.weapons[slot]) return false;
+  const prev = e.weapon;
+  if (prev) { prev.charge = 0; prev.burstShot = 0; if (prev.isReloading(t)) prev.reloadEndsAt = 0; }
+  e.slot = slot;
+  e.weapon = e.weapons[slot];
+  e.weaponId = e.weapon.def.id;
+  e.switchUntil = t + (e.modules.includes('quick_hands') ? 0.22 : 0.45);
+  return true;
 }
 
 export interface FireContext {
@@ -97,6 +144,15 @@ const _tmp = new THREE.Vector3();
 function report(shooter: Entity, w: WeaponId, ctx: FireContext, d: THREE.Vector3, extra?: { c?: number; pts?: THREE.Vector3[] }) {
   if (!shooter.isLocal || !netHooks.online) return;
   netHooks.onFire({ w, o: ctx.origin, d, mz: ctx.fxOrigin ?? ctx.origin, ...extra });
+}
+
+/** Intensité de l'éclair de bouche selon l'arme. */
+const FLASH: Partial<Record<WeaponId, number>> = { railgun: 14, scatter_gun: 16, flux_smg: 4, burst_rifle: 7, ion_pistol: 6 };
+
+/** Traçante d'une balle instantanée + impact. */
+function tracer(from: THREE.Vector3, to: THREE.Vector3, col: string, hit: ReturnType<typeof raycast>) {
+  fx.beam(from, to, col, 0.016, 0.07);
+  if (hit) { fx.sparks(to, col, 5, 4); fx.mark(hit, col, 0.2); }
 }
 
 function applySpread(dir: THREE.Vector3, spread: number) {
@@ -131,11 +187,64 @@ export function fireWeapon(shooter: Entity, ws: WeaponState, ctx: FireContext): 
   shooter.stats.shotsFired++;
   const muzzle = ctx.fxOrigin ?? ctx.origin;
   playAt(`fire_${def.id}`, shooter.isLocal, muzzle, shooter.isLocal ? 0.7 : 1);
-  if (def.id !== 'fusion_blade') fx.flash(muzzle, shotColor(shooter, def.color), def.id === 'railgun' ? 14 : 6, def.id === 'railgun' ? 10 : 6);
+  if (def.id !== 'fusion_blade') fx.flash(muzzle, shotColor(shooter, def.color), FLASH[def.id] ?? 6, def.id === 'railgun' || def.id === 'scatter_gun' ? 10 : 6);
 
   switch (def.id) {
+    case 'scatter_gun': {
+      // 9 plombs instantanés ; dégâts regroupés par cible, atténués avec la distance
+      const n = def.pellets ?? 9;
+      const sp = Math.max(0.045, (ctx.spread ?? 0) * 1.5);
+      const per = new Map<Entity, { dmg: number; hs: boolean }>();
+      const ends: THREE.Vector3[] = [];
+      for (let k = 0; k < n; k++) {
+        const d = applySpread(ctx.dir, sp);
+        const hit = raycast(ctx.origin, d, def.range, shooter.body);
+        const end = hit ? hit.point : ctx.origin.clone().addScaledVector(d, def.range);
+        ends.push(end);
+        fx.beam(muzzle, end, col, 0.012, 0.07);
+        if (hit) { fx.sparks(end, col, 2, 3); fx.mark(hit, '#ffb060', 0.14); }
+        if (hit?.entity && isEnemy(shooter, hit.entity)) {
+          const fall = 1 - 0.65 * Math.min(1, hit.distance / def.range);
+          const hs = isHeadshot(hit.entity, hit.point);
+          const cur = per.get(hit.entity) ?? { dmg: 0, hs: false };
+          cur.dmg += def.damage * fall * (hs ? 1.25 : 1);
+          cur.hs ||= hs;
+          per.set(hit.entity, cur);
+        }
+      }
+      report(shooter, def.id, ctx, ctx.dir, { pts: ends });
+      per.forEach((v, target) => applyDamage(target, v.dmg, { attackerId: shooter.id, cause: def.id, from: ctx.origin, headshot: v.hs }));
+      if (per.size) shooter.stats.shotsHit++;
+      return per.size > 0;
+    }
+    case 'burst_rifle':
+    case 'ion_pistol': {
+      const d = applySpread(ctx.dir, (ctx.spread ?? 0));
+      report(shooter, def.id, ctx, d);
+      const hit = raycast(ctx.origin, d, def.range, shooter.body);
+      const end = hit ? hit.point : ctx.origin.clone().addScaledVector(d, def.range);
+      tracer(muzzle, end, col, hit);
+      if (hit?.entity && isEnemy(shooter, hit.entity)) {
+        const hs = isHeadshot(hit.entity, hit.point);
+        applyDamage(hit.entity, def.damage * (hs ? (def.id === 'ion_pistol' ? 1.8 : 1.5) : 1), { attackerId: shooter.id, cause: def.id, from: ctx.origin, headshot: hs });
+        shooter.stats.shotsHit++;
+        return true;
+      }
+      return false;
+    }
+    case 'disc_launcher': {
+      const d = applySpread(ctx.dir, (ctx.spread ?? 0) * 0.5);
+      report(shooter, def.id, ctx, d);
+      spawnProjectile({
+        pos: ctx.origin.clone().addScaledVector(d, 0.6), visualFrom: muzzle.clone(), vel: d.multiplyScalar(def.projectileSpeed!),
+        shooterId: shooter.id, weaponId: def.id, damage: def.damage, color: col, gravity: 0, life: def.range / def.projectileSpeed! + 0.6,
+        bounces: def.bounces ?? 2,
+      });
+      return false;
+    }
+    case 'flux_smg':
     case 'plasma': {
-      const d = applySpread(ctx.dir, ctx.spread ?? 0.01);
+      const d = applySpread(ctx.dir, (ctx.spread ?? 0.01));
       report(shooter, def.id, ctx, d);
       spawnProjectile({
         pos: ctx.origin.clone().addScaledVector(d, 0.6), visualFrom: muzzle.clone(), vel: d.multiplyScalar(def.projectileSpeed!),
@@ -227,6 +336,23 @@ export function replayFire(shooter: Entity, f: { w: WeaponId; o: THREE.Vector3; 
   playAt(`fire_${f.w}`, false, f.mz);
   if (f.w !== 'fusion_blade') fx.flash(f.mz, col, f.w === 'railgun' ? 14 : 6, f.w === 'railgun' ? 10 : 6);
   switch (f.w) {
+    case 'scatter_gun':
+      (f.pts ?? []).forEach((p) => { fx.beam(f.mz, p, col, 0.012, 0.07); fx.sparks(p, col, 2, 3); });
+      break;
+    case 'burst_rifle':
+    case 'ion_pistol': {
+      const hit = raycast(f.o, f.d, def.range, shooter.body);
+      tracer(f.mz, hit ? hit.point : f.o.clone().addScaledVector(f.d, def.range), col, hit);
+      break;
+    }
+    case 'disc_launcher':
+      spawnProjectile({
+        pos: f.o.clone().addScaledVector(f.d, 0.6), visualFrom: f.mz.clone(), vel: f.d.clone().multiplyScalar(def.projectileSpeed!),
+        shooterId: shooter.id, weaponId: f.w, damage: 0, color: col, gravity: 0, life: def.range / def.projectileSpeed! + 0.6,
+        bounces: def.bounces ?? 2, cosmetic: true,
+      });
+      break;
+    case 'flux_smg':
     case 'plasma':
     case 'pulse_launcher': {
       const splash = f.w === 'pulse_launcher';
@@ -295,7 +421,10 @@ function findArcTargets(shooter: Entity, origin: THREE.Vector3, dir: THREE.Vecto
 
 /** Dispersion selon l'arme, le mouvement et la visée. */
 export function computeSpread(id: WeaponId, aiming: boolean, speed: number, grounded: boolean) {
-  const base: Record<WeaponId, number> = { plasma: 0.018, railgun: 0.03, fusion_blade: 0, pulse_launcher: 0.01, arc_cannon: 0 };
+  const base: Record<WeaponId, number> = {
+    plasma: 0.018, railgun: 0.03, fusion_blade: 0, pulse_launcher: 0.01, arc_cannon: 0,
+    scatter_gun: 0.05, flux_smg: 0.026, burst_rifle: 0.009, disc_launcher: 0.01, ion_pistol: 0.012,
+  };
   let s = base[id] * (aiming ? 0.3 : 1);
   s *= 1 + Math.min(1.2, speed / 8);
   if (!grounded) s *= 1.6;

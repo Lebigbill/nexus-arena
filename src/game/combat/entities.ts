@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Equipped } from '@/lib/battlepass';
 import type { RapierRigidBody } from '@react-three/rapier';
-import { CLASSES, type ClassId, type DefenseId, type WeaponId } from '@/lib/game/config';
+import { CLASSES, type ClassId, type DefenseId, type ModuleId, type WeaponId } from '@/lib/game/config';
 import type { WeaponState } from './weapons';
 
 export type Team = 'none' | 'red' | 'cyan';
@@ -36,7 +36,23 @@ export interface Entity {
   /** Cosmétiques équipés (armure, skin d'arme, traînée…). */
   cosmetics: Equipped;
   body: RapierRigidBody | null;
+  /** Arme en main (= weapons[slot]). */
   weapon: WeaponState | null;
+  /** Arme principale et arme secondaire. */
+  weapons: WeaponState[];
+  slot: number;
+  /** Impossible de tirer pendant le changement d'arme. */
+  switchUntil: number;
+  modules: ModuleId[];
+  /** Effets des modules. */
+  speedMul: number;
+  cdMul: number;
+  regenDelay: number;
+  /** Défenses actives : nano-réparation, surcharge, déflecteur. */
+  regenUntil: number;
+  regenRate: number;
+  overshieldUntil: number;
+  deflectUntil: number;
   cloakUntil: number;
   invulnUntil: number;
   boostUntil: number;
@@ -68,7 +84,9 @@ export function createEntity(p: {
     hp: cls.hp, maxHp: cls.hp, shield: cls.shield, maxShield: cls.shield, energy: cls.energy, maxEnergy: cls.energy,
     alive: true,
     position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, cosmetics: p.cosmetics ?? {},
-    body: null, weapon: null,
+    body: null, weapon: null, weapons: [], slot: 0, switchUntil: 0, modules: [],
+    speedMul: 1, cdMul: 1, regenDelay: 4,
+    regenUntil: 0, regenRate: 0, overshieldUntil: 0, deflectUntil: 0,
     cloakUntil: 0, invulnUntil: 0, boostUntil: 0, bubble: null,
     lastDamageAt: 0, lastFiredAt: 0, recentAttackers: new Map(), stats: emptyStats(),
   };
@@ -83,7 +101,9 @@ export function resetEntityVitals(e: Entity) {
   e.cloakUntil = 0;
   e.boostUntil = 0;
   e.invulnUntil = now() + 1.5; // protection de réapparition
-  e.weapon?.refill();
+  e.regenUntil = e.overshieldUntil = e.deflectUntil = 0;
+  if (e.weapons.length) e.weapons.forEach((w) => w.refill());
+  else e.weapon?.refill();
 }
 
 export function isEnemy(a: Entity, b: Entity) {

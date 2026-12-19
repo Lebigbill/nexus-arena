@@ -6,7 +6,7 @@ import type { MapId, ModeId } from '@/lib/game/config';
 import type { Rank } from '@/lib/supabase/types';
 import { NetSession } from '@/net/session';
 import { useAuth } from '@/store/auth';
-import { useLoadout } from '@/store/loadout';
+import { activeLoadout, useLoadout } from '@/store/loadout';
 import { makeBots, type BotSpec } from '@/game/TrainingBots';
 import type { Difficulty } from '@/game/Bot';
 
@@ -26,7 +26,7 @@ export default function TrainingClient({ params }: { params: TrainingParams }) {
     const code = `SOLO${Math.random().toString(36).slice(2, 8).toUpperCase()}`.slice(0, 10);
     const s = new NetSession(code, {
       id: profile?.id ?? 'player', name: profile?.username ?? 'VOUS', color: profile?.avatar_color ?? '#00f0ff',
-      rank: (profile?.rank ?? 'Bronze') as Rank, level: profile?.level ?? 1, cls: lo.classId, wpn: lo.weaponId, def: lo.defenseId,
+      rank: (profile?.rank ?? 'Bronze') as Rank, level: profile?.level ?? 1, cls: lo.classId, wpn: lo.weaponId, def: lo.defenseId, ld: activeLoadout(),
     }, true, null, { name: 'Entraînement', map: params.map, mode: params.mode, duration: params.duration, maxPlayers: 8, isPrivate: true }, '');
     s.solo = true;
     const bots = makeBots(params.bots);

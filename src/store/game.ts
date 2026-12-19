@@ -16,6 +16,10 @@ interface GameState {
   ammo: number; reserve: number; magazine: number; heat: number; overheated: boolean;
   reloading: number; // progression 0..1, -1 si pas de rechargement
   charge: number;
+  /** Arme en main et autre arme de l'équipement. */
+  activeWeapon: string | null; otherWeapon: string | null; slot: number;
+  /** Équipement choisi pour la prochaine réapparition (index), null = inchangé. */
+  nextLoadout: number | null;
   // capacités : temps restant de recharge (s) et ratio actif
   abilityCd: number; abilityActive: boolean; defenseCd: number; defenseActive: boolean;
   techMode: 'drone' | 'turret' | null;
@@ -52,6 +56,7 @@ export const useGame = create<GameState>((set) => ({
   hp: 100, maxHp: 100, shield: 50, maxShield: 50, energy: 100, maxEnergy: 100, bubble: 0,
   speed: 0, grounded: true, aiming: false,
   ammo: 0, reserve: 0, magazine: 0, heat: 0, overheated: false, reloading: -1, charge: 0,
+  activeWeapon: null, otherWeapon: null, slot: 0, nextLoadout: null,
   abilityCd: 0, abilityActive: false, defenseCd: 0, defenseActive: false, techMode: null,
   cloaked: false, boosted: false, hovering: false,
   fps: 0, deaths: 0, kills: 0,
