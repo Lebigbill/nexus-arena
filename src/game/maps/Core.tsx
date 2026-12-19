@@ -382,6 +382,32 @@ function Undersides() {
 
 // ---------------------------------------------------------------- enceinte du réacteur
 
+/**
+ * Luminaires industriels encastrés dans la paroi : cadre métallique + diffuseur
+ * émissif (passe par l'étalonnage, donc cœur presque blanc). Deux appels de rendu.
+ */
+function WallLights({ count, quality }: { count: number; quality: Quality }) {
+  const { frames, diffusers } = useMemo(() => {
+    const frameMat = pbrMaterial('metal', quality, { color: '#2c2a2e', metalness: 0.85, roughness: 0.8 });
+    const diffMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffc68a').multiplyScalar(2.4) });
+    const frames = new THREE.InstancedMesh(rbox(1.6, 5.6, 0.5, 0.12), frameMat, count);
+    const diffusers = new THREE.InstancedMesh(rbox(1.1, 5, 0.12, 0.3), diffMat, count);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+    const tint = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a - Math.PI / 2);
+      const y = 4 + (i % 3) * 9;
+      frames.setMatrixAt(i, m.compose(p.set(Math.cos(a) * 51.7, y, Math.sin(a) * 51.7), q, one));
+      diffusers.setMatrixAt(i, m.compose(p.set(Math.cos(a) * 51.4, y, Math.sin(a) * 51.4), q, one));
+      // un luminaire sur quatre est un témoin d'alerte rouge, quelques-uns faiblissent
+      diffusers.setColorAt(i, i % 4 === 0 ? tint.set('#ff3a2a') : tint.setScalar(i % 7 === 3 ? 0.35 : 1));
+    }
+    return { frames, diffusers };
+  }, [count, quality]);
+  return (<><primitive object={frames} /><primitive object={diffusers} /></>);
+}
+
 function Containment({ quality }: { quality: Quality }) {
   const panels = quality === 'low' ? 24 : 40;
   const wallMat = useMemo(() => {
@@ -396,15 +422,7 @@ function Containment({ quality }: { quality: Quality }) {
         <cylinderGeometry args={[52, 52, 90, panels, 1, true]} />
         <primitive object={wallMat} attach="material" />
       </mesh>
-      {Array.from({ length: panels }, (_, i) => {
-        const a = (i / panels) * Math.PI * 2;
-        return (
-          <mesh key={i} position={[Math.cos(a) * 51.5, 4 + (i % 3) * 9, Math.sin(a) * 51.5]} rotation={[0, -a + Math.PI / 2, 0]}>
-            <planeGeometry args={[1.2, 5]} />
-            <meshBasicMaterial color={i % 4 === 0 ? '#ff2bd6' : '#ff9d00'} toneMapped={false} side={THREE.DoubleSide} />
-          </mesh>
-        );
-      })}
+      <WallLights count={panels} quality={quality} />
       {/* bain de plasma au fond du puits */}
       <mesh position={[0, -26, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <circleGeometry args={[52, 48]} />

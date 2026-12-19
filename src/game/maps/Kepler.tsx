@@ -15,7 +15,7 @@ import { fx } from '../combat/fx';
 import { simulationFrozen } from '../CombatSystem';
 import { LOCAL_ID } from '../Player';
 import { matchRules, setHazard } from '../modes/rules';
-import { Blocks, buildMinimap, buildNav, hash, type Block } from './kit';
+import { Blocks, neonTube, buildMinimap, buildNav, hash, type Block } from './kit';
 import type { MapLayout, Vec3 } from './types';
 
 // =====================================================================
@@ -193,7 +193,16 @@ function Walls({ quality }: { quality: Quality }) {
 }
 
 function Ceilings() {
-  // plafonds visuels (personne n'y saute en gravité réduite : murs de 7 m) + bandeaux lumineux
+  // plafonds visuels (personne n'y saute en gravité réduite : murs de 7 m) + luminaires
+  const quality = useSettings((st) => st.quality);
+  const ceilMat = useMemo(() => {
+    const m = pbrMaterial('plate', quality, { color: '#3a4152', metalness: 0.7, roughness: 0.9, repeat: [6, 6] });
+    m.side = THREE.DoubleSide;
+    return m;
+  }, [quality]);
+  // éclairage de station : blanc froid, le blanc chaud est réservé aux couloirs de service
+  const lamp = neonTube('#e9f3ff', 2.2);
+  const service = neonTube('#ffb466', 2);
   const rooms = [0, 1, 2, 3, 4].map((i) => BLOCKS[i]);
   const corridors = [5, 6, 7, 8, 9, 10].map((i) => BLOCKS[i]);
   return (
@@ -204,22 +213,21 @@ function Ceilings() {
             <planeGeometry args={[b.w, b.d]} />
             {i === 0
               ? <meshPhysicalMaterial color="#8fdcff" transparent opacity={0.08} side={THREE.DoubleSide} depthWrite={false} />
-              : <meshStandardMaterial color="#1b2030" metalness={0.6} roughness={0.5} side={THREE.DoubleSide} />}
+              : <primitive object={ceilMat} attach="material" />}
           </mesh>
           {[-1, 1].map((k) => (
-            <mesh key={k} position={[(k * b.w) / 4, -0.05, 0]}>
-              <boxGeometry args={[0.25, 0.08, b.d * 0.8]} />
-              <meshBasicMaterial color={b.accent} toneMapped={false} />
-            </mesh>
+            <group key={k} position={[(k * b.w) / 4, -0.06, 0]}>
+              <mesh material={ceilMat}><boxGeometry args={[0.55, 0.14, b.d * 0.82]} /></mesh>
+              <mesh position={[0, -0.075, 0]} material={lamp}><boxGeometry args={[0.32, 0.02, b.d * 0.78]} /></mesh>
+            </group>
           ))}
         </group>
       ))}
       {corridors.map((b, i) => (
         <group key={`c${i}`} position={[b.x, b.top + (i >= 4 ? 4 : CORR_H), b.z]}>
-          <mesh rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[b.w, b.d]} /><meshStandardMaterial color="#161a26" side={THREE.DoubleSide} /></mesh>
-          <mesh position={[0, -0.05, 0]}>
-            <boxGeometry args={b.w > b.d ? [b.w * 0.9, 0.06, 0.2] : [0.2, 0.06, b.d * 0.9]} />
-            <meshBasicMaterial color={i >= 4 ? '#ff9d00' : '#e2f6ff'} toneMapped={false} />
+          <mesh rotation={[Math.PI / 2, 0, 0]} material={ceilMat}><planeGeometry args={[b.w, b.d]} /></mesh>
+          <mesh position={[0, -0.05, 0]} material={i >= 4 ? service : lamp}>
+            <boxGeometry args={b.w > b.d ? [b.w * 0.9, 0.03, 0.18] : [0.18, 0.03, b.d * 0.9]} />
           </mesh>
         </group>
       ))}
@@ -400,7 +408,7 @@ export default function Kepler({ quality }: { quality: Quality }) {
       <hemisphereLight args={['#bcd4ff', '#1a1020', 0.4]} />
       <directionalLight position={[120, 40, -300]} intensity={0.9} color="#cfe4ff" />
       {BLOCKS.slice(0, quality === 'low' ? 1 : 5).map((b, i) => (
-        <pointLight key={i} position={[b.x, ROOM_H - 1, b.z]} color={i === 0 ? '#e6f6ff' : b.accent} intensity={50} distance={22} decay={2} />
+        <pointLight key={i} position={[b.x, ROOM_H - 1, b.z]} color={i === 0 ? '#e6f6ff' : new THREE.Color(b.accent).lerp(new THREE.Color('#e9f3ff'), 0.6)} intensity={50} distance={22} decay={2} />
       ))}
       <RigidBody type="fixed" colliders={false} friction={0.2}>
         <Blocks blocks={BLOCKS} material={floorMat} castShadow={false} radius={0.08} tile={3} />

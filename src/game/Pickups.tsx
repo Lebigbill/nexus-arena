@@ -100,7 +100,7 @@ function Pickup({ state }: { state: PickupState }) {
     const t = clock.elapsedTime;
     spin.current.rotation.y = t * 1.2;
     spin.current.position.y = 1 + Math.sin(t * 2 + pos[0]) * 0.12;
-    if (halo.current) (halo.current.material as THREE.MeshBasicMaterial).opacity = 0.09 + Math.sin(t * 3 + pos[2]) * 0.04;
+    if (halo.current) (halo.current.material as THREE.MeshBasicMaterial).opacity = 0.035 + Math.sin(t * 3 + pos[2]) * 0.015;
   });
   return (
     <group ref={root} position={[pos[0], pos[1], pos[2]]}>
@@ -113,7 +113,7 @@ function Pickup({ state }: { state: PickupState }) {
       {/* colonne de lumière douce */}
       <mesh ref={halo} position={[0, 0.7, 0]}>
         <cylinderGeometry args={[0.42, 0.5, 1.2, 24, 1, true]} />
-        <meshBasicMaterial color={color} transparent opacity={0.09} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} blending={THREE.AdditiveBlending} />
+        <meshBasicMaterial color={color} transparent opacity={0.035} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} />
       </mesh>
       <group ref={spin}>
         {type === 'health' && <HealthIcon color={color} />}

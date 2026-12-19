@@ -123,8 +123,10 @@ export function RealismPass({ quality }: { quality: Quality }) {
   const scene = useThree((s) => s.scene);
   const gl = useThree((s) => s.gl);
   useEffect(() => {
-    gl.toneMapping = THREE.ACESFilmicToneMapping;
-    gl.toneMappingExposure = 1.05;
+    // AgX : réponse filmique proche d'un capteur photo ; les sources très lumineuses
+    // virent au blanc au lieu de rester saturées.
+    gl.toneMapping = THREE.AgXToneMapping;
+    gl.toneMappingExposure = 1.35;
     const run = () => {
       scene.traverse((o) => {
         const m = o as THREE.Mesh;

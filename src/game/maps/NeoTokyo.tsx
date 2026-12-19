@@ -16,10 +16,10 @@ import { facadeMaterial } from '../facade';
 const TOKYO_SKY: SkyParams = {
   zenith: '#030208', horizon: '#3a1238', ground: '#140818',
   sunDir: [120, 140, -260], sun: '#ffe6f6', sunSize: 0.9993, halo: '#7a3a8a', haloPower: 20,
-  clouds: 0.75, cloudColor: '#2a1430', cloudSpeed: 0.02, cloudScale: 2.2, stars: 0.15,
+  clouds: 0.75, cloudColor: '#2a1430', cloudSpeed: 0.02, cloudScale: 2.2, stars: 0,
 };
 import type { MapLayout, Vec3 } from './types';
-import { RAMP_OVERLAP } from './kit';
+import { RAMP_OVERLAP, neonTube } from './kit';
 
 // =====================================================================
 //  NÉO-TOKYO 2187 — Toits d'une mégalopole de nuit sous la pluie
@@ -72,6 +72,9 @@ function buildNav(): MapLayout['nav'] {
   });
   return { nodes, edges };
 }
+
+/** Éclairage public au sodium, mélangé aux néons pour des teintes moins saturées. */
+const SODIUM = new THREE.Color('#ffcf9a');
 
 export const NEO_TOKYO_LAYOUT: MapLayout = {
   id: 'neo_tokyo',
@@ -179,13 +182,24 @@ function Buildings({ quality }: { quality: Quality }) {
             {/* Bandeau lumineux sous le toit */}
             <mesh position={[roof.x, roof.top - 1.2, roof.z]}>
               <boxGeometry args={[roof.w + 0.2, 0.25, roof.d + 0.2]} />
-              <meshBasicMaterial color={roof.accent} toneMapped={false} transparent opacity={0.85} />
+              <primitive object={neonTube(roof.accent, 1.6)} attach="material" />
             </mesh>
             {roof.helipad && (
-              <mesh position={[roof.x, roof.top + 0.02, roof.z]} rotation={[-Math.PI / 2, 0, 0]}>
-                <planeGeometry args={[9, 9]} />
-                <meshBasicMaterial map={helipad} transparent toneMapped={false} />
-              </mesh>
+              <group position={[roof.x, roof.top + 0.02, roof.z]}>
+                <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+                  <planeGeometry args={[10, 10]} />
+                  <meshStandardMaterial map={helipad} transparent roughness={0.55} metalness={0} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
+                </mesh>
+                {/* balises de périmètre vertes encastrées */}
+                {Array.from({ length: 16 }, (_, k) => {
+                  const a = (k / 16) * Math.PI * 2;
+                  return (
+                    <mesh key={k} position={[Math.cos(a) * 5.15, 0.03, Math.sin(a) * 5.15]} material={neonTube('#5dff8a', 3)}>
+                      <cylinderGeometry args={[0.09, 0.11, 0.06, 10]} />
+                    </mesh>
+                  );
+                })}
+              </group>
             )}
             {/* Enseignes verticales sur la façade */}
             <BuildingSigns roof={roof} index={i} />
@@ -526,11 +540,12 @@ export default function NeoTokyo({ quality }: { quality: Quality }) {
     <>
       <color attach="background" args={[NEO_TOKYO_LAYOUT.background]} />
       <fogExp2 attach="fog" args={[NEO_TOKYO_LAYOUT.fog.color, NEO_TOKYO_LAYOUT.fog.density]} />
-      <ambientLight intensity={0.6} color="#7b6cff" />
+      {/* fond urbain : lumière diffuse neutre, la couleur vient des enseignes */}
+      <ambientLight intensity={0.25} color="#6c7392" />
       <directionalLight
         position={[40, 60, 20]}
-        intensity={0.7}
-        color="#b9a8ff"
+        intensity={0.6}
+        color="#a9b6d8"
         castShadow={shadows}
         shadow-mapSize={[quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024]}
         shadow-camera-left={-60}
@@ -541,7 +556,7 @@ export default function NeoTokyo({ quality }: { quality: Quality }) {
         shadow-bias={-0.0005}
       />
       {ROOFS.slice(0, quality === 'low' ? 3 : 7).map((roof, i) => (
-        <pointLight key={i} position={[roof.x, roof.top + 5, roof.z]} color={roof.accent} intensity={60} distance={26} decay={2} />
+        <pointLight key={i} position={[roof.x, roof.top + 5, roof.z]} color={new THREE.Color(roof.accent).lerp(SODIUM, 0.45)} intensity={50} distance={26} decay={2} />
       ))}
 
       <RigidBody type="fixed" colliders={false} friction={0.2}>

@@ -143,7 +143,7 @@ Sans cette étape, le lien de confirmation d'email renverrait vers `localhost`.
   - reflets d'environnement générés pour chaque map ;
   - relief et rugosité calculés à partir des textures ;
   - occlusion ambiante (N8AO) ;
-  - ombres plus fines et étalonnage ACES.
+  - ombres plus fines et étalonnage filmique AgX : les sources très lumineuses virent au blanc en leur cœur, comme sur une photo, au lieu de rester saturées.
 - **Matériaux PBR procéduraux** (`src/game/pbr.ts`) : béton (pores, fissures, flaques), tôle rivetée, grès stratifié, sable de verre ondulé et plaques antidérapantes. Chaque matériau a une carte de couleur, de relief et de rugosité, calculées en code et raccordables. Les textures sont projetées à l'échelle du monde, sans étirement. Elles font 1024 px en qualité élevée et 512 px sinon ; en qualité basse, pas de carte de relief.
 - **Décor moins cubique** (`src/game/shapes.ts`) : arêtes chanfreinées partout ; roches et murs de ruine érodés ; rochers instanciés ; dunes en relief autour de l'arène du désert ; canalisations dans Kepler ; quilles sous les plateformes du Noyau ; corniches, pilastres et rambardes à Néo-Tokyo. Armes et personnages ont aussi des arêtes arrondies. Les collisions restent des boîtes, le gameplay ne change pas.
 - **Ciels procéduraux** (`src/game/SkyDome.tsx`) : ciel martien poussiéreux avec soleil au halo bleuté, qui s'assombrit pendant les tempêtes ; ciel de nuit à Néo-Tokyo avec smog éclairé par la ville.
@@ -156,6 +156,12 @@ Sans cette étape, le lien de confirmation d'email renverrait vers `localhost`.
 - **Particules** : les étincelles de tir sont des points ronds et flous.
 - **Traces d'impact** : chaque tir qui touche le décor laisse une brûlure noire à contour irrégulier, orientée selon la surface. Son centre de métal chauffé passe de l'orange vif au rouge sombre en refroidissant. Les 96 dernières traces restent visibles (2 appels de rendu au total) ; rien ne s'affiche sur les joueurs ni sur les plateformes mobiles.
 - **Éclairage au tir** : la bouche du canon émet un bref éclair de lumière qui éclaire le décor (plus fort au railgun). Désactivé en qualité basse.
+- **Éclairage plus crédible** :
+  - les liserés des plateformes sont des tubes lumineux fins qui passent par l'étalonnage ;
+  - Néo-Tokyo : lumière ambiante neutre, éclairage public au sodium mêlé aux néons, ciel sans étoiles (pollution lumineuse), héliport en peinture blanche et jaune usée avec balises vertes encastrées ;
+  - Kepler : plafonds en tôle avec rampes de néons blancs et couloirs de service en lumière chaude ;
+  - Le Noyau : luminaires industriels encastrés dans la paroi (cadre métallique et diffuseur, quelques-uns faiblissent, témoins d'alerte rouges) ;
+  - colonnes de lumière des bonus plus discrètes.
 - **Cœur du réacteur** (Le Noyau) : plasma animé avec cellules de convection et assombrissement du bord, couronne lumineuse, trois cardans de confinement en métal avec bobines, décharges électriques entre le plasma et les anneaux, faisceaux d'énergie qui s'estompent.
 - **Qualité élevée** : occlusion ambiante en pleine résolution, léger grain de film et légère aberration chromatique sur les bords.
 - **Rampes et passerelles** : elles s'arrêtent au bord des plateformes au lieu de s'y enfoncer. Les plateformes mobiles du Noyau font des allers-retours dans leur quart de cercle et ne croisent plus les rampes.

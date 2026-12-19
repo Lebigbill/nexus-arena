@@ -198,6 +198,18 @@ export type BlockStyle = 'bevel' | 'rock' | 'box';
  * Blocs de décor : collision en boîte exacte, visuel aux arêtes chanfreinées
  * (« bevel ») ou érodé (« rock »), textures projetées à l'échelle du monde.
  */
+/** Tube lumineux : matériau émissif qui passe par l'étalonnage (cœur blanc, bords colorés). */
+const tubeCache = new Map<string, THREE.MeshBasicMaterial>();
+export function neonTube(color: string, intensity = 3) {
+  const k = color + intensity;
+  let m = tubeCache.get(k);
+  if (!m) {
+    m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity) });
+    tubeCache.set(k, m);
+  }
+  return m;
+}
+
 export function Blocks({ blocks, material, edgeGlow = true, castShadow = true, style = 'bevel', radius = 0.18, tile = 4, hidden }: {
   blocks: Block[]; material: THREE.Material | ((b: Block, i: number) => THREE.Material); edgeGlow?: boolean; castShadow?: boolean;
   style?: BlockStyle | ((b: Block, i: number) => BlockStyle); radius?: number; tile?: number; hidden?: (b: Block, i: number) => boolean;
@@ -228,10 +240,10 @@ export function Blocks({ blocks, material, edgeGlow = true, castShadow = true, s
             {edgeGlow && b.accent && (
               <>
                 {[[0, b.d / 2 - ins], [0, -b.d / 2 + ins]].map(([x, z], k) => (
-                  <mesh key={`x${k}`} position={[x, h / 2 + 0.01, z]}><boxGeometry args={[b.w - ins * 2, 0.04, 0.07]} /><meshBasicMaterial color={b.accent} toneMapped={false} /></mesh>
+                  <mesh key={`x${k}`} position={[x, h / 2 + 0.01, z]} material={neonTube(b.accent!)}><boxGeometry args={[b.w - ins * 2, 0.03, 0.045]} /></mesh>
                 ))}
                 {[[b.w / 2 - ins, 0], [-b.w / 2 + ins, 0]].map(([x, z], k) => (
-                  <mesh key={`z${k}`} position={[x, h / 2 + 0.01, z]}><boxGeometry args={[0.07, 0.04, b.d - ins * 2]} /><meshBasicMaterial color={b.accent} toneMapped={false} /></mesh>
+                  <mesh key={`z${k}`} position={[x, h / 2 + 0.01, z]} material={neonTube(b.accent!)}><boxGeometry args={[0.045, 0.03, b.d - ins * 2]} /></mesh>
                 ))}
               </>
             )}

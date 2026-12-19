@@ -94,23 +94,51 @@ export function rooftopTexture(): THREE.Texture {
 }
 
 /** Plaque d'hélipad. */
+/** Marquage d'héliport peint et usé (peinture blanche et jaune écaillée par le bruit). */
 export function helipadTexture(): THREE.Texture {
   const key = 'heli';
   if (cache.has(key)) return cache.get(key)!;
-  const [c, g] = canvas(256, 256);
-  g.clearRect(0, 0, 256, 256);
-  g.strokeStyle = '#00f0ff';
-  g.shadowColor = '#00f0ff';
-  g.shadowBlur = 12;
-  g.lineWidth = 10;
-  g.beginPath(); g.arc(128, 128, 110, 0, Math.PI * 2); g.stroke();
-  g.font = 'bold 150px sans-serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillStyle = '#00f0ff';
-  g.fillText('H', 128, 136);
+  const S = 512;
+  const [c, g] = canvas(S, S);
+  g.clearRect(0, 0, S, S);
+  g.lineCap = 'butt';
+  // cercle jaune pointillé + cercle blanc continu
+  g.strokeStyle = '#e8c23a';
+  g.lineWidth = 16;
+  g.setLineDash([46, 22]);
+  g.beginPath(); g.arc(S / 2, S / 2, 236, 0, Math.PI * 2); g.stroke();
+  g.setLineDash([]);
+  g.strokeStyle = '#e9e7e0';
+  g.lineWidth = 22;
+  g.beginPath(); g.arc(S / 2, S / 2, 200, 0, Math.PI * 2); g.stroke();
+  // H aux proportions réglementaires (barres pleines, pas une police)
+  g.fillStyle = '#e9e7e0';
+  g.fillRect(S / 2 - 92, S / 2 - 130, 44, 260);
+  g.fillRect(S / 2 + 48, S / 2 - 130, 44, 260);
+  g.fillRect(S / 2 - 48, S / 2 - 22, 96, 44);
+  // usure : la peinture s'écaille par plaques et par grains
+  const img = g.getImageData(0, 0, S, S);
+  const d = img.data;
+  const rnd = (x: number, y: number) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const vn = (x: number, y: number) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a0 = rnd(xi, yi), b0 = rnd(xi + 1, yi), c0 = rnd(xi, yi + 1), d0 = rnd(xi + 1, yi + 1);
+    return a0 + (b0 - a0) * u + (c0 - a0) * v + (a0 - b0 - c0 + d0) * u * v;
+  };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = (y * S + x) * 4;
+    if (!d[i + 3]) continue;
+    const n = vn(x / 40, y / 40) * 0.55 + vn(x / 9, y / 9) * 0.3 + rnd(x, y) * 0.15;
+    const wear = Math.min(1, Math.max(0, (n - 0.38) / 0.25));
+    d[i + 3] = Math.round(d[i + 3] * wear * 0.9);
+    const dirt = 0.72 + vn(x / 16 + 7, y / 16) * 0.28;
+    d[i] *= dirt; d[i + 1] *= dirt; d[i + 2] *= dirt;
+  }
+  g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
   cache.set(key, t);
   return t;
 }
