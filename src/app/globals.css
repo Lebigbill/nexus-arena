@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+
+html, body { background: #05060d; }
+body {
+  @apply font-body text-slate-200 antialiased;
+  background-image:
+    radial-gradient(ellipse at top, rgba(124, 92, 255, 0.12), transparent 60%),
+    linear-gradient(rgba(0, 240, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 240, 255, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
+}
+
+/* Scanlines CRT */
+body::after {
+  content: '';
+  pointer-events: none;
+  position: fixed; inset: 0; z-index: 100;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.12) 0 1px, transparent 1px 3px);
+  mix-blend-mode: multiply;
+}
+
+::selection { background: #ff2bd6; color: #05060d; }
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-track { background: #05060d; }
+::-webkit-scrollbar-thumb { background: #1e2a44; }
+::-webkit-scrollbar-thumb:hover { background: #00f0ff; }
+
+@layer components {
+  .neon-text { text-shadow: 0 0 6px rgba(0,240,255,.8), 0 0 24px rgba(0,240,255,.4); }
+  .neon-text-m { text-shadow: 0 0 6px rgba(255,43,214,.8), 0 0 24px rgba(255,43,214,.4); }
+
+  .panel {
+    @apply relative border border-cyan-neon/25 bg-panel/80 p-5 backdrop-blur;
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  }
+  .panel::before {
+    content: ''; position: absolute; top: 0; left: 0; width: 40px; height: 2px; background: #00f0ff; box-shadow: 0 0 8px #00f0ff;
+  }
+  .panel-m { @apply border-magenta-neon/25; }
+  .panel-m::before { background: #ff2bd6; box-shadow: 0 0 8px #ff2bd6; }
+
+  .btn-neon {
+    @apply relative inline-flex items-center justify-center gap-2 border border-cyan-neon bg-cyan-neon/10 px-5 py-2.5
+           font-display text-sm font-bold uppercase tracking-[0.2em] text-cyan-neon transition-all duration-200
+           hover:bg-cyan-neon hover:text-void hover:shadow-neon disabled:cursor-not-allowed disabled:opacity-40;
+    clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
+  }
+  .btn-magenta {
+    @apply btn-neon border-magenta-neon bg-magenta-neon/10 text-magenta-neon hover:bg-magenta-neon hover:shadow-neon-m;
+  }
+  .btn-ghost {
+    @apply border border-white/15 px-3 py-1.5 font-display uppercase tracking-widest text-slate-400 transition hover:border-white/40 hover:text-white;
+  }
+
+  .input-neon {
+    @apply w-full border border-cyan-neon/30 bg-void/70 px-3 py-2.5 font-body text-base text-white outline-none transition
+           placeholder:text-slate-600 focus:border-cyan-neon focus:shadow-neon;
+  }
+  .label-neon { @apply mb-1.5 block font-display text-[11px] uppercase tracking-[0.25em] text-slate-400; }
+
+  .select-card {
+    @apply relative cursor-pointer border border-white/10 bg-panel/70 p-4 text-left transition-all duration-200
+           hover:border-cyan-neon/50 hover:bg-cyan-neon/5;
+  }
+  .select-card[data-active='true'] { @apply border-cyan-neon bg-cyan-neon/10 shadow-neon; }
+
+  .stat-bar { @apply h-1.5 w-full overflow-hidden bg-white/10; }
+  .stat-bar > span { @apply block h-full bg-gradient-to-r from-cyan-neon to-magenta-neon; }
+
+  input[type='range'].range-neon { @apply h-1 w-full cursor-pointer appearance-none bg-white/15 accent-cyan-neon; }
+}
