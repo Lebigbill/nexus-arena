@@ -115,45 +115,191 @@ export function stormLevel(elapsed: number) {
   return 0;
 }
 
-function Sandstorm({ count, sky }: { count: number; sky: React.MutableRefObject<THREE.ShaderMaterial | null> }) {
+const WIND = new THREE.Vector3(1, 0, 0.25).normalize();
+
+/** Grains de sable : points ronds et flous, tailles et opacités variées, emportés par le vent. */
+const grainMaterial = () => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { uLevel: { value: 0 }, uColor: { value: new THREE.Color('#d9925e') }, uScale: { value: 400 } },
+  vertexShader: /* glsl */ `
+    attribute float aSize; attribute float aAlpha;
+    uniform float uScale; varying float vAlpha;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp(aSize * uScale / -mv.z, 1.0, 48.0);
+      vAlpha = aAlpha * smoothstep(0.4, 2.5, -mv.z); // pas de grain collé à l'objectif
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform float uLevel; uniform vec3 uColor; varying float vAlpha;
+    void main() {
+      vec2 c = gl_PointCoord - 0.5;
+      float a = exp(-dot(c, c) * 14.0) * vAlpha * uLevel;
+      if (a < 0.004) discard;
+      gl_FragColor = vec4(uColor, a);
+      #include <colorspace_fragment>
+    }`,
+});
+
+/**
+ * Voiles de poussière : grands panneaux tournés vers la caméra dont la densité est un
+ * bruit 3D en coordonnées monde qui défile avec le vent. Superposés, ils forment un
+ * nuage volumique continu (on « traverse » les rafales).
+ */
+const veilMaterial = () => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+  uniforms: {
+    uLevel: { value: 0 }, uTime: { value: 0 }, uWind: { value: WIND.clone() },
+    uColor: { value: new THREE.Color('#b9693c') }, uLight: { value: new THREE.Color('#f0b07a') }, uCam: { value: new THREE.Vector3() },
+  },
+  vertexShader: /* glsl */ `
+    varying vec3 vWorld; varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vWorld = w.xyz;
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform float uLevel, uTime; uniform vec3 uWind, uColor, uLight, uCam;
+    varying vec3 vWorld; varying vec2 vUv;
+    float h(vec3 p){ p = fract(p*0.3183099 + .1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+    float n(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
+      return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x),mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x),f.y),
+                 mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x),mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x),f.y),f.z); }
+    float fbm(vec3 p){ float s=0., a=.5; for(int i=0;i<5;i++){ s+=n(p)*a; p=p*2.02+vec3(1.7,9.2,3.1); a*=.5; } return s; }
+    void main() {
+      vec3 p = vWorld - uWind * uTime * 22.0;           // rafales emportées par le vent
+      p.y *= 1.8;                                         // nappes étirées à l'horizontale
+      float d = fbm(p * 0.045 + vec3(0.0, uTime * 0.05, 0.0));
+      d = smoothstep(0.35, 0.85, d);
+      float edge = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x) * smoothstep(0.0, 0.3, vUv.y) * smoothstep(1.0, 0.6, vUv.y);
+      float near = smoothstep(1.5, 7.0, distance(vWorld, uCam));
+      float ground = mix(1.0, 0.45, smoothstep(0.0, 18.0, vWorld.y));   // plus dense près du sol
+      float a = d * edge * near * ground * uLevel * 0.8;
+      if (a < 0.003) discard;
+      vec3 col = mix(uColor, uLight, d * 0.6);
+      gl_FragColor = vec4(col, a);
+      #include <colorspace_fragment>
+    }`,
+});
+
+/** Ruissellement de sable au ras du sol : traînées étirées dans le sens du vent. */
+const driftMaterial = () => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, fog: false,
+  uniforms: { uLevel: { value: 0 }, uTime: { value: 0 }, uColor: { value: new THREE.Color('#e0a070') }, uCam: { value: new THREE.Vector3() } },
+  vertexShader: /* glsl */ `
+    varying vec3 vWorld;
+    void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+  fragmentShader: /* glsl */ `
+    uniform float uLevel, uTime; uniform vec3 uColor, uCam; varying vec3 vWorld;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 x){ vec2 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
+      return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+    void main() {
+      // repère aligné sur le vent : u le long du vent, v en travers
+      vec2 w = normalize(vec2(1.0, 0.25));
+      vec2 q = vec2(dot(vWorld.xz, w), dot(vWorld.xz, vec2(-w.y, w.x)));
+      float s = n(vec2(q.x * 0.08 - uTime * 3.2, q.y * 1.4)) * 0.6 + n(vec2(q.x * 0.2 - uTime * 6.0, q.y * 3.1)) * 0.4;
+      s = smoothstep(0.45, 0.95, s);
+      float fade = 1.0 - smoothstep(25.0, 60.0, distance(vWorld.xz, uCam.xz));
+      float a = s * fade * uLevel * 0.5;
+      if (a < 0.003) discard;
+      gl_FragColor = vec4(uColor, a);
+      #include <colorspace_fragment>
+    }`,
+});
+
+function Sandstorm({ count, veils, sky, sun }: { count: number; veils: number; sky: React.MutableRefObject<THREE.ShaderMaterial | null>; sun: React.MutableRefObject<THREE.DirectionalLight | null> }) {
   const { scene, camera } = useThree();
   const pts = useRef<THREE.Points>(null);
-  const mat = useRef<THREE.PointsMaterial>(null);
-  const base = useMemo(() => ({ fog: new THREE.Color('#b8603c'), storm: new THREE.Color('#9a4a26'), sky: new THREE.Color('#c7714a'), skyStorm: new THREE.Color('#8a4122') }), []);
+  const veilGroup = useRef<THREE.Group>(null);
+  const drift = useRef<THREE.Mesh>(null);
+  const grains = useMemo(grainMaterial, []);
+  const veilMat = useMemo(veilMaterial, []);
+  const driftMat = useMemo(driftMaterial, []);
+  const base = useMemo(() => ({ fog: new THREE.Color('#b8603c'), storm: new THREE.Color('#8f4a28'), sky: new THREE.Color('#c7714a'), skyStorm: new THREE.Color('#8a4122') }), []);
+  const BOX = 70;
   const geo = useMemo(() => {
     const g = new THREE.BufferGeometry();
-    const pos = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) pos.set([(hash(i, 1) - 0.5) * 80, hash(i, 2) * 18, (hash(i, 3) - 0.5) * 80], i * 3);
+    const pos = new Float32Array(count * 3), size = new Float32Array(count), alpha = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      pos.set([(hash(i, 1) - 0.5) * BOX, Math.pow(hash(i, 2), 1.8) * 16, (hash(i, 3) - 0.5) * BOX], i * 3);
+      size[i] = 0.04 + Math.pow(hash(i, 4), 3) * 0.3;
+      alpha[i] = 0.25 + hash(i, 5) * 0.75;
+    }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    g.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
     return g;
   }, [count]);
-  useFrame((_, dt) => {
+  const veilSpots = useMemo(() => Array.from({ length: veils }, (_, i) => ({
+    r: 6 + hash(i, 21) * 38, a: hash(i, 22) * Math.PI * 2, y: 2 + hash(i, 23) * 9, s: 30 + hash(i, 24) * 30,
+  })), [veils]);
+  const tmp = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ clock }, dt) => {
     const lvl = stormLevel(matchRules.elapsed());
     const fog = scene.fog as THREE.FogExp2 | null;
     if (fog) {
-      fog.density = THREE.MathUtils.lerp(DESERT_LAYOUT.fog.density, 0.055, lvl);
+      fog.density = THREE.MathUtils.lerp(DESERT_LAYOUT.fog.density, 0.05, lvl);
       fog.color.copy(base.fog).lerp(base.storm, lvl);
     }
     if (scene.background instanceof THREE.Color) scene.background.copy(base.sky).lerp(base.skyStorm, lvl);
-    if (sky.current) { sky.current.uniforms.uHaze.value = lvl * 0.92; sky.current.uniforms.uHazeColor.value.copy(base.storm); }
+    if (sky.current) { sky.current.uniforms.uHaze.value = lvl * 0.95; sky.current.uniforms.uHazeColor.value.copy(base.storm); }
+    if (sun.current) sun.current.intensity = THREE.MathUtils.lerp(1.8, 0.55, lvl); // le soleil est voilé
     const t = matchRules.elapsed() % STORM_PERIOD;
     setHazard('storm', lvl > 0.5 ? 'Tempête de sable — visibilité réduite' : t > 50 && t < 60 ? `Tempête de sable imminente (${Math.ceil(60 - t)} s)` : null);
-    if (!pts.current || !mat.current) return;
-    pts.current.visible = lvl > 0.01;
-    mat.current.opacity = 0.55 * lvl;
-    pts.current.position.set(camera.position.x, camera.position.y - 4, camera.position.z);
+    const time = clock.elapsedTime;
+    const on = lvl > 0.01;
+    grains.uniforms.uLevel.value = lvl;
+    veilMat.uniforms.uLevel.value = lvl;
+    veilMat.uniforms.uTime.value = time;
+    veilMat.uniforms.uCam.value.copy(camera.position);
+    driftMat.uniforms.uLevel.value = lvl;
+    driftMat.uniforms.uTime.value = time;
+    driftMat.uniforms.uCam.value.copy(camera.position);
+    if (drift.current) { drift.current.visible = on; drift.current.position.set(Math.round(camera.position.x), 0.08, Math.round(camera.position.z)); }
+    if (veilGroup.current) {
+      veilGroup.current.visible = on;
+      veilGroup.current.children.forEach((m, i) => {
+        const v = veilSpots[i];
+        // les voiles dérivent avec le vent et se replacent autour du joueur
+        const drift2 = ((time * 9 + v.a * 30) % 90) - 45;
+        tmp.set(camera.position.x + Math.cos(v.a) * v.r + WIND.x * drift2, v.y, camera.position.z + Math.sin(v.a) * v.r + WIND.z * drift2);
+        m.position.copy(tmp);
+        m.quaternion.copy(camera.quaternion);
+      });
+    }
+    if (!pts.current) return;
+    pts.current.visible = on;
+    if (!on) return;
+    pts.current.position.set(camera.position.x, 0, camera.position.z);
     const arr = geo.attributes.position.array as Float32Array;
     for (let i = 0; i < count; i++) {
-      arr[i * 3] += dt * (38 + (i % 7) * 4);
-      arr[i * 3 + 2] += dt * ((i % 5) - 2) * 2;
-      if (arr[i * 3] > 40) arr[i * 3] -= 80;
+      const sp = 26 + (i % 7) * 5;
+      arr[i * 3] += dt * WIND.x * sp;
+      arr[i * 3 + 2] += dt * (WIND.z * sp + Math.sin(time * 2 + i) * 1.5);
+      arr[i * 3 + 1] += dt * Math.sin(time * 3 + i * 0.7) * 0.8;
+      if (arr[i * 3] > BOX / 2) arr[i * 3] -= BOX;
+      if (arr[i * 3 + 2] > BOX / 2) arr[i * 3 + 2] -= BOX;
+      if (arr[i * 3 + 2] < -BOX / 2) arr[i * 3 + 2] += BOX;
     }
     geo.attributes.position.needsUpdate = true;
   });
   return (
-    <points ref={pts} geometry={geo} frustumCulled={false}>
-      <pointsMaterial ref={mat} color="#e0a070" size={0.18} transparent opacity={0} depthWrite={false} />
-    </points>
+    <>
+      <points ref={pts} geometry={geo} material={grains} frustumCulled={false} />
+      <group ref={veilGroup}>
+        {veilSpots.map((v, i) => (
+          <mesh key={i} material={veilMat} frustumCulled={false} scale={[v.s, v.s * 0.45, 1]} renderOrder={5}>
+            <planeGeometry args={[1, 1]} />
+          </mesh>
+        ))}
+      </group>
+      <mesh ref={drift} material={driftMat} rotation={[-Math.PI / 2, 0, 0]} frustumCulled={false} renderOrder={4}>
+        <planeGeometry args={[130, 130]} />
+      </mesh>
+    </>
   );
 }
 
@@ -340,6 +486,7 @@ function Domes() {
 
 export default function Desert({ quality }: { quality: Quality }) {
   const skyRef = useRef<THREE.ShaderMaterial | null>(null);
+  const sunRef = useRef<THREE.DirectionalLight | null>(null);
   const mult = quality === 'low' ? 0.35 : quality === 'medium' ? 0.7 : 1;
   const rockMat = useMemo(() => pbrMaterial('rock', quality, { color: '#a06a55', roughness: 1, normalScale: 1.3 }), [quality]);
   const plazaMat = useMemo(() => pbrMaterial('concrete', quality, { color: '#a99088', roughness: 1 }), [quality]);
@@ -350,6 +497,7 @@ export default function Desert({ quality }: { quality: Quality }) {
       <hemisphereLight args={['#ffcfa8', '#5a1a10', 0.7]} />
       <ambientLight intensity={0.35} color="#ffb48a" />
       <directionalLight
+        ref={sunRef}
         position={[90, 120, 50]} intensity={1.8} color="#ffe2c2" castShadow={quality !== 'low'}
         shadow-mapSize={[quality === 'high' ? 2048 : 1024, quality === 'high' ? 2048 : 1024]}
         shadow-camera-left={-80} shadow-camera-right={80} shadow-camera-top={80} shadow-camera-bottom={-80} shadow-camera-far={300} shadow-bias={-0.0005}
@@ -367,7 +515,7 @@ export default function Desert({ quality }: { quality: Quality }) {
       <Sky />
       <SkyDome p={MARS_SKY} onReady={(h) => { skyRef.current = h.material; }} />
       <pointLight position={[0, 4, 0]} color="#ff3355" intensity={30} distance={18} />
-      <Sandstorm count={Math.round(2500 * mult)} sky={skyRef} />
+      <Sandstorm count={Math.round(4500 * mult)} veils={quality === 'low' ? 6 : quality === 'medium' ? 12 : 18} sky={skyRef} sun={sunRef} />
     </>
   );
 }

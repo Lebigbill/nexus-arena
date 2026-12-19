@@ -12,6 +12,7 @@ import { LOCAL_ID } from '../Player';
 import { matchRules, movingPlatforms, setHazard } from '../modes/rules';
 import { pbrMaterial } from '../pbr';
 import { rbox } from '../shapes';
+import { Motes } from '../Atmosphere';
 import { Blocks, Ramps, buildMinimap, buildNav, hash, type Block, type Ramp } from './kit';
 import type { MapLayout } from './types';
 
@@ -305,6 +306,7 @@ export default function Core({ quality }: { quality: Quality }) {
       <Undersides />
       <EnergyCore />
       <Containment quality={quality} />
+      {quality !== 'low' && <Motes count={quality === 'high' ? 600 : 300} color="#ff8a3a" size={0.05} box={40} rise={1.2} drift={0.8} glow />}
     </>
   );
 }

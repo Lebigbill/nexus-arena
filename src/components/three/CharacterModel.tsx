@@ -2,7 +2,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { rbox } from '@/game/shapes';
+import { profileBody, rbox } from '@/game/shapes';
 import type { Equipped } from '@/lib/battlepass';
 import type { ClassId, WeaponId } from '@/lib/game/config';
 import { CLASSES, WEAPONS } from '@/lib/game/config';
@@ -381,14 +381,20 @@ function FloatingDrone({ mat, armor }: { mat: THREE.Material; armor: THREE.Mater
 //  ARMES — modèles détaillés (+Z vers l'avant, poignée à l'origine)
 // =====================================================================
 
+// Silhouettes de profil [z, y] (vue de côté, canon vers +z)
+const PLASMA_BODY: [number, number][] = [[-0.08, -0.045], [-0.08, 0.05], [-0.04, 0.062], [0.3, 0.062], [0.37, 0.045], [0.38, 0], [0.36, -0.035], [0.33, -0.05], [0.33, -0.095], [0.3, -0.105], [0.17, -0.105], [0.15, -0.06], [0.07, -0.055], [-0.03, -0.055]];
+const PLASMA_STOCK: [number, number][] = [[-0.29, -0.075], [-0.29, 0.04], [-0.24, 0.05], [-0.07, 0.04], [-0.07, -0.03], [-0.14, -0.02], [-0.2, -0.05], [-0.26, -0.08]];
+const RAIL_BODY: [number, number][] = [[-0.17, -0.05], [-0.17, 0.05], [-0.1, 0.06], [0.45, 0.055], [0.62, 0.03], [0.62, -0.02], [0.5, -0.04], [0.1, -0.05], [0.05, -0.06], [-0.05, -0.055]];
+const RAIL_STOCK: [number, number][] = [[-0.37, -0.09], [-0.37, 0.04], [-0.3, 0.05], [-0.14, 0.04], [-0.14, -0.04], [-0.2, -0.035], [-0.26, -0.08], [-0.32, -0.1]];
+
 export function WeaponModel({ weaponId, cosmetics }: { weaponId: WeaponId; cosmetics?: Equipped }) {
   const m: WeaponMats = useMemo(() => weaponMaterials(cosmetics, WEAPONS[weaponId].color), [cosmetics, weaponId]);
   switch (weaponId) {
     case 'railgun':
       return (
         <group>
-          <mesh material={m.body} position={[0, 0, 0.22]} castShadow geometry={rbox(0.075, 0.11, 0.78)} />
-          <mesh material={m.dark} position={[0, -0.02, -0.25]} geometry={rbox(0.06, 0.12, 0.22)} />
+          <mesh material={m.body} castShadow geometry={profileBody(RAIL_BODY, 0.072)} />
+          <mesh material={m.dark} geometry={profileBody(RAIL_STOCK, 0.054)} />
           <mesh material={m.grip} position={[0, -0.1, -0.02]} rotation={[0.25, 0, 0]} geometry={rbox(0.05, 0.14, 0.06)} />
           {[-0.045, 0.045].map((x) => (
             <mesh key={x} material={m.dark} position={[x, 0, 0.72]} geometry={rbox(0.02, 0.06, 0.55)} />
@@ -399,7 +405,7 @@ export function WeaponModel({ weaponId, cosmetics }: { weaponId: WeaponId; cosme
           <mesh material={m.dark} position={[0, 0.1, 0.12]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.03, 0.03, 0.26, 12]} /></mesh>
           <mesh material={m.neon} position={[0, 0.1, 0.255]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.022, 0.022, 0.01, 12]} /></mesh>
           {[0.32, 0.42, 0.52].map((z) => (
-            <mesh key={z} material={m.neon} position={[0, 0.057, z]} geometry={rbox(0.05, 0.008, 0.02)} />
+            <mesh key={z} material={m.neon} position={[0, 0.067, z]} geometry={rbox(0.05, 0.008, 0.02)} />
           ))}
         </group>
       );
@@ -450,14 +456,13 @@ export function WeaponModel({ weaponId, cosmetics }: { weaponId: WeaponId; cosme
     default: // fusil à plasma
       return (
         <group>
-          <mesh material={m.body} position={[0, 0, 0.14]} castShadow geometry={rbox(0.075, 0.11, 0.46)} />
-          <mesh material={m.dark} position={[0, 0.0, -0.17]} geometry={rbox(0.06, 0.1, 0.18)} />
+          <mesh material={m.body} castShadow geometry={profileBody(PLASMA_BODY, 0.072)} />
+          <mesh material={m.dark} geometry={profileBody(PLASMA_STOCK, 0.052)} />
           <mesh material={m.grip} position={[0, -0.1, 0.0]} rotation={[0.25, 0, 0]} geometry={rbox(0.05, 0.14, 0.065)} />
           <mesh material={m.dark} position={[0, -0.1, 0.12]} geometry={rbox(0.045, 0.12, 0.07)} />
-          <mesh material={m.grip} position={[0, -0.075, 0.24]} geometry={rbox(0.06, 0.04, 0.16)} />
           <mesh material={m.dark} position={[0, 0.0, 0.42]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.024, 0.03, 0.12, 12]} /></mesh>
           <mesh material={m.neon} position={[0, 0, 0.485]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.024, 0.006, 6, 14]} /></mesh>
-          <mesh material={m.neon} position={[0, 0.058, 0.14]} geometry={rbox(0.03, 0.01, 0.32)} />
+          <mesh material={m.neon} position={[0, 0.069, 0.14]} geometry={rbox(0.03, 0.006, 0.3)} />
           <mesh material={m.dark} position={[0, 0.085, 0.05]} geometry={rbox(0.035, 0.04, 0.12)} />
           <mesh material={m.neon} position={[0, 0.085, 0.112]} geometry={rbox(0.02, 0.02, 0.004)} />
           {[-0.039, 0.039].map((x) => (

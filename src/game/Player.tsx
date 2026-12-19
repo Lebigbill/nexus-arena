@@ -192,6 +192,7 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
         projectiles,
         events: combatEvents,
         deployables: useDeployables,
+        rules: matchRules,
         teleport: (x: number, y: number, z: number, yaw = 0, pitch = 0) => {
           teleport(x, y, z);
           vel.current.set(0, 0, 0);

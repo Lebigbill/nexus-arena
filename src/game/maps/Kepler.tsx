@@ -7,6 +7,7 @@ import type { Quality } from '@/store/settings';
 import { useSettings } from '@/store/settings';
 import { pbrMaterial } from '../pbr';
 import { bevelBox, pipeGeometry, rbox } from '../shapes';
+import { Motes } from '../Atmosphere';
 
 import { entities } from '../combat/entities';
 import { applyDamage } from '../combat/damage';
@@ -412,6 +413,7 @@ export default function Kepler({ quality }: { quality: Quality }) {
       <Planet />
       <Exterior />
       <Stars count={quality === 'low' ? 800 : 2000} />
+      {quality !== 'low' && <Motes count={quality === 'high' ? 700 : 350} color="#cfe8ff" size={0.035} box={26} drift={0.4} />}
     </>
   );
 }

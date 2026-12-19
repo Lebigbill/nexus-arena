@@ -31,9 +31,36 @@ const isFree = (r: Ramp): r is FreeRamp => !Array.isArray(r);
 
 /** Extrémités d'une rampe (surface praticable). */
 export function rampEnds(blocks: Block[], r: Ramp) {
-  if (isFree(r)) return { p1: new THREE.Vector3(...r.p1), p2: new THREE.Vector3(...r.p2), a: r.a, b: r.b, w: r.w ?? 3 };
+  if (isFree(r)) {
+    const p1 = new THREE.Vector3(...r.p1), p2 = new THREE.Vector3(...r.p2);
+    // L'extrémité haute s'arrête exactement au bord de son bloc, à sa hauteur : sinon la
+    // rampe, encore en pente sous la surface, laisse une marche visible au raccord.
+    const [lo, hi, hb] = p1.y <= p2.y ? [p1, p2, blocks[r.b]] : [p2, p1, blocks[r.a]];
+    if (hb && !hb.rotY) clipToBlockEdge(lo, hi, hb);
+    return { p1, p2, a: r.a, b: r.b, w: r.w ?? 3 };
+  }
   const g = rampGeometry(blocks[r[0]], blocks[r[1]]);
   return { p1: g.p1, p2: g.p2, a: r[0], b: r[1], w: r[2] ?? 3 };
+}
+
+/** Ramène `hi` sur le bord du bloc (point d'entrée du segment lo→hi), à la hauteur du bloc. */
+function clipToBlockEdge(lo: THREE.Vector3, hi: THREE.Vector3, b: Block) {
+  const dx = hi.x - lo.x, dz = hi.z - lo.z;
+  const inside = (x: number, z: number) => Math.abs(x - b.x) <= b.w / 2 + 1e-3 && Math.abs(z - b.z) <= b.d / 2 + 1e-3;
+  if (!inside(hi.x, hi.z) || inside(lo.x, lo.z)) { hi.y = b.top + 0.02; return; }
+  // plus petit t où le segment entre dans le rectangle
+  let t = 1;
+  for (const [o, d, half, c] of [[lo.x, dx, b.w / 2, b.x], [lo.z, dz, b.d / 2, b.z]] as const) {
+    if (Math.abs(d) < 1e-6) continue;
+    for (const side of [-1, 1]) {
+      const tt = (c + side * half - o) / d;
+      if (tt > 0 && tt < t && inside(lo.x + dx * tt, lo.z + dz * tt)) t = tt;
+    }
+  }
+  const len = Math.hypot(dx, dz);
+  const back = len > 0 ? RAMP_OVERLAP / len : 0;
+  t = Math.min(1, t + back);
+  hi.set(lo.x + dx * t, b.top + 0.02, lo.z + dz * t);
 }
 
 /** Orientation et centre d'une dalle entre deux points. */
@@ -179,7 +206,7 @@ export function Blocks({ blocks, material, edgeGlow = true, castShadow = true, s
     const h = b.h ?? 1;
     const st = typeof style === 'function' ? style(b, i) : style;
     const world = { x: b.x, y: b.top - h / 2, z: b.z, rotY: b.rotY ?? 0 };
-    if (st === 'rock') return organicBox(b.w, h, b.d, { radius: Math.min(1.2, b.w / 6), amp: 0.45, freq: 0.28, seed: i * 7 + 3, world, tile });
+    if (st === 'rock') return organicBox(b.w, h, b.d, { radius: 0.3, amp: 0.45, freq: 0.28, seed: i * 7 + 3, world, tile });
     if (st === 'box') {
       const g = new THREE.BoxGeometry(b.w, h, b.d);
       worldBoxUV(g, new THREE.Matrix4().compose(new THREE.Vector3(world.x, world.y, world.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), world.rotY), new THREE.Vector3(1, 1, 1)), tile);

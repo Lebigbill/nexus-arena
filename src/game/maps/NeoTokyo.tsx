@@ -8,6 +8,7 @@ import { useSettings } from '@/store/settings';
 import { pbrMaterial, pbrSet } from '../pbr';
 import { rbox } from '../shapes';
 import { SkyDome, type SkyParams } from '../SkyDome';
+import { RainSplashes } from '../Atmosphere';
 import { helipadTexture, neonSignTexture, windowTexture } from '../textures';
 
 /** Ciel de nuit : smog bas éclairé par la ville (magenta), nuages qui défilent. */
@@ -544,6 +545,7 @@ export default function NeoTokyo({ quality }: { quality: Quality }) {
       <Rain count={Math.round(3000 * mult)} />
       <Skyline />
       <SkyDome p={TOKYO_SKY} />
+      {quality !== 'low' && <RainSplashes count={quality === 'high' ? 160 : 90} surfaces={ROOFS.map((r) => [r.x, r.z, r.w - 0.6, r.d - 0.6, r.top])} />}
     </>
   );
 }

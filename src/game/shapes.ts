@@ -78,7 +78,6 @@ export function organicBox(w: number, h: number, d: number, o: OrganicOpts = {})
   const off = o.world ? new THREE.Vector3(o.world.x, o.world.y, o.world.z) : new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     p.fromBufferAttribute(pos, i);
-    const top = p.y > hh - 1e-3;
     // arrondi des arêtes
     q.set(THREE.MathUtils.clamp(p.x, -inner.x, inner.x), THREE.MathUtils.clamp(p.y, -inner.y, inner.y), THREE.MathUtils.clamp(p.z, -inner.z, inner.z));
     n.subVectors(p, q);
@@ -99,7 +98,6 @@ export function organicBox(w: number, h: number, d: number, o: OrganicOpts = {})
       const b = fbm3(wx * 0.7, 0, wz * 0.7, 3, seed + 9);
       p.y -= Math.max(0, b - 0.35) * o.breakTop * 2.4;
     }
-    if (top && o.keepTop !== false && !o.breakTop) p.y = hh;
     pos.setXYZ(i, p.x, p.y, p.z);
   }
   g.computeVertexNormals();
@@ -154,5 +152,25 @@ export function rbox(w: number, h: number, d: number, k = 0.22) {
     g = new RoundedBoxGeometry(w, h, d, 2, r);
     rboxCache.set(key, g);
   }
+  return g;
+}
+
+// ---------------------------------------------------------------- profils extrudés (armes)
+const profileCache = new Map<string, THREE.BufferGeometry>();
+/**
+ * Pièce sculptée à partir d'une silhouette de profil (points [z, y], vue de côté),
+ * extrudée sur la largeur avec un chanfrein : crosses, carcasses, garde-mains.
+ */
+export function profileBody(points: [number, number][], width: number, bevel = 0.006) {
+  const key = JSON.stringify(points) + width + bevel;
+  let g = profileCache.get(key);
+  if (g) return g;
+  const shape = new THREE.Shape(points.map(([z, y]) => new THREE.Vector2(z, y)));
+  const depth = Math.max(0.001, width - bevel * 2);
+  g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 6 });
+  g.rotateY(-Math.PI / 2);
+  g.translate(depth / 2, 0, 0);
+  g.computeVertexNormals();
+  profileCache.set(key, g);
   return g;
 }
