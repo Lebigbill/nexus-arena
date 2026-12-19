@@ -2,7 +2,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { profileBody, rbox } from '@/game/shapes';
+import { profileBody, rbox, shellPlate } from '@/game/shapes';
 import type { Equipped } from '@/lib/battlepass';
 import type { ClassId, WeaponId } from '@/lib/game/config';
 import { CLASSES, WEAPONS } from '@/lib/game/config';
@@ -85,6 +85,20 @@ export const G = {
   hand: rbox(0.075, 0.1, 0.09),
   finger: new THREE.CapsuleGeometry(0.014, 0.05, 2, 6),
   strip: rbox(0.3, 0.02, 0.01),
+  // plaques galbées (armure réaliste qui épouse les membres)
+  thighShell: shellPlate(0.088, 0.02, 2.4, 0.24),
+  thighSide: shellPlate(0.088, 0.014, 1.0, 0.16),
+  shinShell: shellPlate(0.074, 0.018, 2.6, 0.3),
+  foreShell: shellPlate(0.056, 0.016, 3.6, FORE * 0.55),
+  bicep: shellPlate(0.06, 0.012, 2.2, 0.12),
+  abPlate: shellPlate(0.13, 0.016, 2.0, 0.055),
+  nape: shellPlate(0.12, 0.016, 2.4, 0.09),
+  toe: rbox(0.125, 0.06, 0.08, 0.45),
+  ankle: shellPlate(0.06, 0.014, 4.4, 0.06),
+  pouch: rbox(0.08, 0.075, 0.045, 0.35),
+  codpiece: rbox(0.12, 0.1, 0.03, 0.45),
+  brow: new THREE.TorusGeometry(0.128, 0.016, 8, 28, Math.PI * 0.75).rotateZ(Math.PI * 0.125).rotateX(-Math.PI / 2).rotateY(Math.PI),
+  ear: new THREE.CylinderGeometry(0.045, 0.05, 0.03, 16),
 };
 
 const UP = new THREE.Vector3(0, -1, 0);
@@ -247,15 +261,18 @@ export default function CharacterModel({ classId, weaponId = 'plasma', accent, a
   const legMeshes = (side: 'L' | 'R') => (
     <group ref={ref(side === 'L' ? 'thighL' : 'thighR')} position={[side === 'L' ? 0.11 : -0.11, -0.04, 0]}>
       <mesh geometry={G.thigh} material={mats.under} position={[0, -THIGH / 2, 0]} castShadow />
-      <mesh geometry={G.thighPlate} material={mats.plate} position={[0, -THIGH * 0.42, 0.07]} castShadow />
+      <mesh geometry={G.thighShell} material={mats.plate} position={[0, -THIGH * 0.42, 0]} castShadow />
+      <mesh geometry={G.thighSide} material={mats.joint} position={[0, -THIGH * 0.3, 0]} rotation={[0, side === 'L' ? Math.PI / 2 : -Math.PI / 2, 0]} />
       <group ref={ref(side === 'L' ? 'kneeL' : 'kneeR')} position={[0, -THIGH, 0]}>
         <mesh geometry={G.knee} material={mats.plate} position={[0, 0, 0.04]} />
         <mesh geometry={G.shin} material={mats.under} position={[0, -SHIN / 2, 0]} castShadow />
-        <mesh geometry={G.shinPlate} material={mats.plate} position={[0, -SHIN * 0.45, 0.06]} castShadow />
-        <mesh material={mats.neon} position={[0, -SHIN * 0.3, 0.088]} geometry={rbox(0.07, 0.015, 0.008)} />
+        <mesh geometry={G.shinShell} material={mats.plate} position={[0, -SHIN * 0.45, 0]} castShadow />
+        <mesh material={mats.neon} position={[0, -SHIN * 0.3, 0.096]} geometry={rbox(0.07, 0.015, 0.008)} />
         <group ref={ref(side === 'L' ? 'footL' : 'footR')} position={[0, -SHIN, 0]}>
           <mesh geometry={G.boot} material={mats.joint} position={[0, -0.02, 0.05]} castShadow />
           <mesh geometry={G.sole} material={mats.under} position={[0, -0.065, 0.05]} />
+          <mesh geometry={G.toe} material={mats.plate} position={[0, -0.005, 0.15]} />
+          <mesh geometry={G.ankle} material={mats.plate} position={[0, 0.04, 0]} />
         </group>
       </group>
     </group>
@@ -265,11 +282,13 @@ export default function CharacterModel({ classId, weaponId = 'plasma', accent, a
       <group ref={ref(side === 'L' ? 'upperL' : 'upperR')}>
         <mesh geometry={G.upper} material={mats.under} position={[0, -UPPER / 2, 0]} castShadow />
         <mesh geometry={G.pad} material={mats.plate} position={[0, -0.02, 0]} scale={classId === 'titan' ? 1.45 : 1.1} castShadow />
+        <mesh geometry={G.pad} material={mats.plate} position={[0, -0.085, 0]} scale={classId === 'titan' ? [1.3, 0.8, 1.3] : [1.0, 0.7, 1.0]} castShadow />
+        <mesh geometry={G.bicep} material={mats.plate} position={[0, -UPPER * 0.55, 0]} />
       </group>
       <group ref={ref(side === 'L' ? 'foreL' : 'foreR')}>
         <mesh geometry={G.fore} material={mats.under} position={[0, -FORE / 2, 0]} castShadow />
-        <mesh geometry={G.gauntlet} material={mats.plate} position={[0, -FORE * 0.55, 0]} castShadow />
-        <mesh material={mats.neon} position={[0, -FORE * 0.55, 0.058]} geometry={rbox(0.05, 0.012, 0.006)} />
+        <mesh geometry={G.foreShell} material={mats.plate} position={[0, -FORE * 0.55, 0]} castShadow />
+        <mesh material={mats.neon} position={[0, -FORE * 0.55, 0.073]} geometry={rbox(0.05, 0.012, 0.006)} />
       </group>
       <group ref={ref(side === 'L' ? 'handL' : 'handR')}>
         <Hand mats={mats} />
@@ -284,6 +303,10 @@ export default function CharacterModel({ classId, weaponId = 'plasma', accent, a
         <group ref={ref('legYaw')}>
           <mesh geometry={G.pelvis} material={mats.under} castShadow />
           <mesh geometry={G.belt} material={mats.joint} position={[0, 0.06, 0]} />
+          {[[-0.17, 0.02, 0.05, 0.5], [0.17, 0.02, 0.05, -0.5], [-0.12, 0.02, -0.11, 2.6], [0.12, 0.02, -0.11, -2.6]].map(([x, y, z, ry], k) => (
+            <mesh key={k} geometry={G.pouch} material={mats.joint} position={[x, y, z]} rotation={[0, ry, 0]} />
+          ))}
+          <mesh geometry={G.codpiece} material={mats.plate} position={[0, -0.04, 0.1]} rotation={[0.15, 0, 0]} />
           {legMeshes('L')}
           {legMeshes('R')}
           {classId === 'spectre' && [-1, 0, 1].map((k) => (
@@ -295,6 +318,7 @@ export default function CharacterModel({ classId, weaponId = 'plasma', accent, a
         {/* buste */}
         <group ref={ref('spine')} position={[0, 0.06, 0]}>
           <mesh geometry={G.abdomen} material={mats.under} position={[0, 0.14, 0]} castShadow />
+          {[0.08, 0.15].map((y) => <mesh key={y} geometry={G.abPlate} material={mats.plate} position={[0, y, 0]} />)}
           <group ref={ref('chest')} position={[0, 0.28, 0]}>
             <mesh geometry={G.chest} material={mats.plate} position={[0, 0.1, 0]} castShadow />
             <mesh geometry={G.chestFront} material={mats.plate} position={[0, 0.08, 0.135]} />
@@ -306,6 +330,11 @@ export default function CharacterModel({ classId, weaponId = 'plasma', accent, a
               <mesh geometry={G.helmet} material={mats.plate} scale={[0.95, 1.05, 1.05]} castShadow />
               <mesh geometry={G.visor} material={mats.visor} scale={[0.96, 1.05, 1.06]} />
               <mesh geometry={G.jaw} material={mats.joint} position={[0, -0.075, 0.06]} />
+              <mesh geometry={G.brow} material={mats.plate} position={[0, 0.035, 0]} rotation={[0.25, 0, 0]} />
+              {[-1, 1].map((k) => (
+                <mesh key={k} geometry={G.ear} material={mats.joint} position={[k * 0.128, -0.01, -0.01]} rotation={[0, 0, Math.PI / 2]} />
+              ))}
+              <mesh geometry={G.nape} material={mats.plate} position={[0, -0.06, 0]} rotation={[0, Math.PI, 0]} />
               {classId === 'spectre' && (
                 <mesh material={mats.under} position={[0, 0.02, -0.03]} scale={[1, 1.15, 1.2]}>
                   <sphereGeometry args={[0.16, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62]} />
@@ -329,6 +358,9 @@ export default function CharacterModel({ classId, weaponId = 'plasma', accent, a
                 <mesh material={mats.neon} position={[0, -0.22, 0]}><coneGeometry args={[0.06, 0.12, 12]} /></mesh>
               </group>
             ))}
+            {classId === 'spectre' && (
+              <mesh material={mats.plate} position={[0, 0.08, -0.15]} geometry={rbox(0.3, 0.26, 0.05, 0.4)} castShadow />
+            )}
             {classId === 'titan' && (
               <mesh material={mats.joint} position={[0, 0.08, -0.22]} castShadow geometry={rbox(0.46, 0.4, 0.2)} />
             )}
@@ -387,6 +419,30 @@ const PLASMA_STOCK: [number, number][] = [[-0.29, -0.075], [-0.29, 0.04], [-0.24
 const RAIL_BODY: [number, number][] = [[-0.17, -0.05], [-0.17, 0.05], [-0.1, 0.06], [0.45, 0.055], [0.62, 0.03], [0.62, -0.02], [0.5, -0.04], [0.1, -0.05], [0.05, -0.06], [-0.05, -0.055]];
 const RAIL_STOCK: [number, number][] = [[-0.37, -0.09], [-0.37, 0.04], [-0.3, 0.05], [-0.14, 0.04], [-0.14, -0.04], [-0.2, -0.035], [-0.26, -0.08], [-0.32, -0.1]];
 
+const PULSE_STOCK: [number, number][] = [[-0.36, -0.1], [-0.36, 0.03], [-0.3, 0.05], [-0.12, 0.04], [-0.12, -0.04], [-0.2, -0.03], [-0.28, -0.1]];
+const PULSE_GRIP: [number, number][] = [[-0.03, -0.07], [0.04, -0.07], [0.03, -0.2], [-0.01, -0.21], [-0.05, -0.19]];
+const ARC_BODY: [number, number][] = [[-0.12, -0.06], [-0.12, 0.05], [-0.06, 0.075], [0.25, 0.075], [0.32, 0.05], [0.34, 0], [0.32, -0.05], [0.25, -0.07], [0.06, -0.07], [0.02, -0.08], [-0.06, -0.075]];
+const ARC_STOCK: [number, number][] = [[-0.3, -0.09], [-0.3, 0.03], [-0.24, 0.045], [-0.1, 0.035], [-0.1, -0.04], [-0.16, -0.035], [-0.22, -0.09]];
+const ARC_GRIP: [number, number][] = [[-0.06, -0.065], [0.01, -0.065], [0.0, -0.19], [-0.04, -0.2], [-0.08, -0.18]];
+
+/** Lame : silhouette effilée (vue de face), cœur sombre, tranchant lumineux, halo. */
+function bladeGeo(w: number, len: number, thick: number) {
+  const sh = new THREE.Shape();
+  sh.moveTo(-w / 2, 0.14);
+  sh.lineTo(w / 2, 0.14);
+  sh.lineTo(w / 2, 0.14 + len * 0.78);
+  sh.quadraticCurveTo(w / 2, 0.14 + len * 0.92, 0, 0.14 + len);
+  sh.lineTo(-w / 2, 0.14 + len * 0.7);
+  sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: true, bevelThickness: thick * 0.4, bevelSize: thick * 0.4, bevelSegments: 2 });
+  g.translate(0, 0, -thick / 2);
+  g.rotateY(Math.PI / 2);
+  return g;
+}
+const BLADE_CORE = bladeGeo(0.06, 0.86, 0.008);
+const BLADE_EDGE = bladeGeo(0.075, 0.88, 0.003);
+const BLADE_GLOW = bladeGeo(0.11, 0.92, 0.03);
+
 export function WeaponModel({ weaponId, cosmetics }: { weaponId: WeaponId; cosmetics?: Equipped }) {
   const m: WeaponMats = useMemo(() => weaponMaterials(cosmetics, WEAPONS[weaponId].color), [cosmetics, weaponId]);
   switch (weaponId) {
@@ -413,12 +469,13 @@ export function WeaponModel({ weaponId, cosmetics }: { weaponId: WeaponId; cosme
       return (
         <group rotation={[Math.PI / 2.4, 0, 0]}>
           <mesh material={m.grip}><cylinderGeometry args={[0.03, 0.034, 0.2, 10]} /></mesh>
-          <mesh material={m.body} position={[0, 0.12, 0]} geometry={rbox(0.16, 0.04, 0.06)} />
+          <mesh material={m.body} position={[0, 0.12, 0]} geometry={rbox(0.17, 0.045, 0.065, 0.4)} />
+          {[-1, 1].map((k) => <mesh key={k} material={m.body} position={[k * 0.085, 0.14, 0]} rotation={[0, 0, k * -0.5]} geometry={rbox(0.03, 0.07, 0.05, 0.4)} />)}
           <mesh material={m.body} position={[0, -0.11, 0]}><sphereGeometry args={[0.035, 10, 8]} /></mesh>
-          <mesh material={m.neon} position={[0, 0.58, 0]} geometry={rbox(0.012, 0.86, 0.075)} />
-          <mesh position={[0, 0.58, 0]}>
-            <boxGeometry args={[0.03, 0.88, 0.1]} />
-            <meshBasicMaterial color={WEAPONS.fusion_blade.color} transparent opacity={0.22} depthWrite={false} toneMapped={false} />
+          <mesh material={m.dark} geometry={BLADE_CORE} />
+          <mesh material={m.neon} geometry={BLADE_EDGE} />
+          <mesh geometry={BLADE_GLOW}>
+            <meshBasicMaterial color={WEAPONS.fusion_blade.color} transparent opacity={0.18} depthWrite={false} toneMapped={false} blending={THREE.AdditiveBlending} />
           </mesh>
         </group>
       );
@@ -430,15 +487,21 @@ export function WeaponModel({ weaponId, cosmetics }: { weaponId: WeaponId; cosme
             <mesh key={z} material={m.dark} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.1, 0.012, 6, 18]} /></mesh>
           ))}
           <mesh material={m.neon} position={[0, 0, 0.44]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.08, 0.018, 8, 18]} /></mesh>
-          <mesh material={m.grip} position={[0, -0.13, 0.0]} rotation={[0.2, 0, 0]} geometry={rbox(0.05, 0.14, 0.06)} />
-          <mesh material={m.grip} position={[0, -0.12, 0.2]} geometry={rbox(0.045, 0.1, 0.05)} />
+          <mesh material={m.dark} geometry={profileBody(PULSE_STOCK, 0.06)} />
+          <mesh material={m.grip} geometry={profileBody(PULSE_GRIP, 0.05)} />
+          <mesh material={m.grip} position={[0, -0.12, 0.2]} geometry={rbox(0.045, 0.1, 0.05, 0.35)} />
+          <mesh material={m.dark} position={[0, -0.04, 0.48]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.07, 0.085, 0.06, 18]} /></mesh>
           <mesh material={m.dark} position={[0, 0.11, 0.05]} geometry={rbox(0.03, 0.04, 0.16)} />
         </group>
       );
     case 'arc_cannon':
       return (
         <group>
-          <mesh material={m.body} position={[0, 0, 0.1]} castShadow geometry={rbox(0.13, 0.13, 0.42)} />
+          <mesh material={m.body} castShadow geometry={profileBody(ARC_BODY, 0.12, 0.012)} />
+          {[0.0, 0.08, 0.16, 0.24].map((z) => (
+            <mesh key={z} material={m.dark} position={[0, 0.02, z]} geometry={rbox(0.135, 0.09, 0.025, 0.3)} />
+          ))}
+          <mesh material={m.dark} geometry={profileBody(ARC_STOCK, 0.06)} />
           <mesh material={m.dark} position={[0, 0, 0.34]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.05, 0.06, 0.1, 12]} /></mesh>
           {[0, 1, 2].map((i) => (
             <mesh key={i} material={m.neon} position={[0, 0, 0.4]} rotation={[0, 0, (i * Math.PI) / 3]}>
@@ -446,8 +509,8 @@ export function WeaponModel({ weaponId, cosmetics }: { weaponId: WeaponId; cosme
             </mesh>
           ))}
           <mesh material={m.neon} position={[0, 0, 0.47]}><sphereGeometry args={[0.035, 12, 10]} /></mesh>
-          <mesh material={m.grip} position={[0, -0.12, -0.02]} rotation={[0.25, 0, 0]} geometry={rbox(0.05, 0.14, 0.06)} />
-          <mesh material={m.dark} position={[0, -0.09, 0.18]} geometry={rbox(0.05, 0.05, 0.1)} />
+          <mesh material={m.grip} geometry={profileBody(ARC_GRIP, 0.05)} />
+          <mesh material={m.dark} position={[0, -0.09, 0.18]} geometry={rbox(0.05, 0.05, 0.1, 0.35)} />
           {[-0.068, 0.068].map((x) => (
             <mesh key={x} material={m.neon} position={[x, 0.02, 0.1]} geometry={rbox(0.004, 0.02, 0.3)} />
           ))}

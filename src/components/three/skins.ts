@@ -151,7 +151,7 @@ export function armorMaterials(eq: Equipped | undefined, fallbackGlow: string, f
   });
   // combinaison : tissu technique mat avec un léger lustre rasant (sheen)
   const under = new THREE.MeshPhysicalMaterial({
-    color: a.under, metalness: 0.05, roughness: 0.9, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(a.under).lerp(new THREE.Color('#ffffff'), 0.35),
+    color: a.under, metalness: 0.05, roughness: 0.9, sheen: 0.25, sheenRoughness: 0.7, sheenColor: new THREE.Color(a.under).lerp(new THREE.Color('#ffffff'), 0.15),
     normalMap: tile(pbrSet('rock', 512).normalMap, 4), normalScale: new THREE.Vector2(0.25, 0.25), ...common,
   });
   const joint = new THREE.MeshStandardMaterial({ color: '#101218', metalness: 0.85, roughness: 0.35, ...common });

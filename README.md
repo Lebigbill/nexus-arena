@@ -149,9 +149,9 @@ Sans cette étape, le lien de confirmation d'email renverrait vers `localhost`.
 - **Ciels procéduraux** (`src/game/SkyDome.tsx`) : ciel martien poussiéreux avec soleil au halo bleuté, qui s'assombrit pendant les tempêtes ; ciel de nuit à Néo-Tokyo avec smog éclairé par la ville.
 - **Tempête de sable** : grains ronds et flous emportés par le vent, nappes de poussière en volume qui défilent, sable qui file au ras du sol, soleil voilé et ciel assombri.
 - **Ambiance** : éclaboussures de pluie sur les toits de Néo-Tokyo, poussière en suspension dans Kepler, braises qui montent dans le Noyau.
-- **Armes** : le fusil à plasma et le railgun ont une carcasse et une crosse sculptées à partir d'une silhouette de profil.
 - **Façades réalistes** (`src/game/facade.ts`) : fenêtres calculées au mètre près (travées de 1,8 m, étages de 3,6 m), vitrage sombre et réfléchissant, allèges et meneaux, plateaux de bureaux allumés en lumière chaude ou froide, stores baissés. Au loin, les fenêtres se fondent sans moiré. Les tours lointaines ont un couronnement en retrait et un feu d'obstacle clignotant.
-- **Armures** : peinture vernie avec usure et joints de panneaux, combinaison en tissu technique, visière à reflets irisés, torse sculpté.
+- **Armures** : peinture vernie avec usure et joints de panneaux, combinaison en tissu technique, visière à reflets irisés, torse sculpté. Les plaques sont galbées et épousent les membres (cuissards, jambières, avant-bras, biceps, abdominaux). Le casque a une arête frontale, des protège-oreilles et un protège-nuque. S'y ajoutent des épaulières à deux étages, un ceinturon à poches et des bottes coquées.
+- **Armes sculptées** : les cinq armes ont une carcasse, une crosse et une poignée taillées dans une silhouette de profil. La lame à fusion a une vraie forme effilée, un tranchant lumineux et une garde. Avec la lame, le bras gauche libre ne pend plus devant la caméra.
 - **Bonus** : cartouches en laiton et cuivre pour les munitions, trousse de soin laquée, sur un socle hexagonal métallique.
 - **Particules** : les étincelles de tir sont des points ronds et flous.
 - **Qualité élevée** : occlusion ambiante en pleine résolution, léger grain de film et légère aberration chromatique sur les bords.

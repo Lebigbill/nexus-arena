@@ -81,7 +81,8 @@ export default function ViewArms({ classId, weaponId, cosmetics, entityId }: { c
   return (
     <group>
       {segment('uR', 'fR', 'hR')}
-      {segment('uL', 'fL', 'hL')}
+      {/* arme à une main (lame) : le bras gauche reste hors champ au lieu de pendre devant l'objectif */}
+      <group visible={!!g.fore}>{segment('uL', 'fL', 'hL')}</group>
     </group>
   );
 }

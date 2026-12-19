@@ -174,3 +174,28 @@ export function profileBody(points: [number, number][], width: number, bevel = 0
   profileCache.set(key, g);
   return g;
 }
+
+// ---------------------------------------------------------------- plaques d'armure galbées
+const shellCache = new Map<string, THREE.BufferGeometry>();
+/**
+ * Plaque d'armure épaisse et galbée (secteur d'anneau extrudé à la verticale),
+ * centrée, tournée vers +z : cuissards, jambières, avant-bras, protège-nuque.
+ */
+export function shellPlate(rIn: number, thick: number, arc: number, height: number, bevel = 0.006) {
+  const key = [rIn, thick, arc, height, bevel].join('|');
+  let g = shellCache.get(key);
+  if (g) return g;
+  const rOut = rIn + thick;
+  const a0 = -Math.PI / 2 - arc / 2, a1 = -Math.PI / 2 + arc / 2;
+  const s = new THREE.Shape();
+  s.absarc(0, 0, rOut, a0, a1, false);
+  s.absarc(0, 0, rIn, a1, a0, true);
+  s.closePath();
+  const depth = Math.max(0.001, height - bevel * 2);
+  g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: Math.min(bevel, thick * 0.4), bevelSegments: 2, curveSegments: 16 });
+  g.rotateX(-Math.PI / 2);
+  g.translate(0, -depth / 2, 0);
+  g.computeVertexNormals();
+  shellCache.set(key, g);
+  return g;
+}
