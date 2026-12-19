@@ -127,7 +127,7 @@ export default function GameCanvas({ mapId, training, session }: { mapId: MapId;
               <HueSaturation saturation={0.06} />
               <BrightnessContrast contrast={0.07} />
               <ChromaticAberration offset={CA_OFFSET} radialModulation modulationOffset={0.45} />
-              <Noise premultiply opacity={0.25} />
+              <Noise premultiply opacity={0.12} />
               <Vignette offset={0.3} darkness={0.65} />
             </EffectComposer>
           )}

@@ -5,11 +5,12 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Quality } from '@/store/settings';
 import { useSettings } from '@/store/settings';
-import { pbrMaterial, pbrSet } from '../pbr';
+import { pbrMaterial } from '../pbr';
 import { rbox } from '../shapes';
 import { SkyDome, type SkyParams } from '../SkyDome';
 import { RainSplashes } from '../Atmosphere';
-import { helipadTexture, neonSignTexture, windowTexture } from '../textures';
+import { helipadTexture, neonSignTexture } from '../textures';
+import { facadeMaterial } from '../facade';
 
 /** Ciel de nuit : smog bas éclairé par la ville (magenta), nuages qui défilent. */
 const TOKYO_SKY: SkyParams = {
@@ -75,7 +76,7 @@ function buildNav(): MapLayout['nav'] {
 export const NEO_TOKYO_LAYOUT: MapLayout = {
   id: 'neo_tokyo',
   spawns: [
-    [-6, 1, 6], [6, 1, -6], [-38, 4, -14], [-30, 4, 4], [36, 3, 8], [-12, 6, -38], [12, -1, 38], [-30, 2, 30], [34, 5, -32],
+    [-3, 1, 3], [3, 1, -3], [-38, 4, -14], [-30, 4, 4], [36, 3, 8], [-12, 6, -38], [12, -1, 38], [-30, 2, 30], [34, 5, -32],
   ],
   pickups: [
     { type: 'health', pos: [-34, 3, 2] }, { type: 'health', pos: [34, 4, -26] }, { type: 'health', pos: [8, -2, 30] },
@@ -135,15 +136,8 @@ function Buildings({ quality }: { quality: Quality }) {
     () =>
       ROOFS.map((roof, i) => {
         const height = roof.top + 80;
-        const win = windowTexture(i + 3).clone();
-        win.needsUpdate = true;
-        win.repeat.set(roof.w / 14, height / 60);
-        const facade = pbrSet('metal', quality === 'high' ? 1024 : 512);
-        const rep = (t: THREE.Texture) => { const c = t.clone(); c.repeat.set(roof.w / 6, height / 6); c.needsUpdate = true; return c; };
-        const side = new THREE.MeshStandardMaterial({
-          color: '#1a1d2c', metalness: 0.7, roughness: 1, roughnessMap: rep(facade.roughnessMap), normalMap: quality === 'low' ? null : rep(facade.normalMap),
-          emissive: '#ffffff', emissiveMap: win, emissiveIntensity: 0.9,
-        });
+        // façade réaliste : vitrage réfléchissant, allèges, bureaux allumés (à l'échelle réelle)
+        const side = facadeMaterial({ base: ['#3b4152', '#4a4038', '#2f3a40', '#40384a'][i % 4], lit: 0.3, intensity: 1.5, seed: i + 3 });
         // toit en béton détrempé : flaques brillantes (rugosité basse) qui reflètent les néons
         const roofMat = pbrMaterial('concrete', quality, { color: '#8d90a8', roughness: 1, normalScale: 1.1, repeat: [roof.w / 5, roof.d / 5], envMapIntensity: 0.6 });
         return [side, side, roofMat, side, side, side];
@@ -362,10 +356,11 @@ function Props() {
 /** Ville lointaine instanciée (aucune collision). */
 function DistantCity({ count }: { count: number }) {
   const ref = useRef<THREE.InstancedMesh>(null);
-  const mat = useMemo(() => {
-    const tex = windowTexture(42);
-    return new THREE.MeshStandardMaterial({ color: '#0a0b15', metalness: 0.5, roughness: 0.6, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 1.1 });
-  }, []);
+  const crowns = useRef<THREE.InstancedMesh>(null);
+  const beacons = useRef<THREE.InstancedMesh>(null);
+  const mat = useMemo(() => facadeMaterial({ base: '#2e3240', lit: 0.34, intensity: 1.8, seed: 42 }), []);
+  const crownMat = useMemo(() => facadeMaterial({ base: '#262a36', lit: 0.2, intensity: 1.4, seed: 77 }), []);
+  const beaconMat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ff2a2a', toneMapped: false }), []);
   useLayoutEffect(() => {
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
@@ -375,16 +370,30 @@ function DistantCity({ count }: { count: number }) {
       const top = -30 + Math.pow(r(i, 3), 1.6) * 110;
       const h = top + 120;
       const w = 6 + r(i, 4) * 14;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), r(i, 5) * Math.PI);
-      m.compose(new THREE.Vector3(Math.cos(a) * dist, top - h / 2, Math.sin(a) * dist), q, new THREE.Vector3(w, h, w * (0.6 + r(i, 6))));
+      const d = w * (0.6 + r(i, 6));
+      const x = Math.cos(a) * dist, z = Math.sin(a) * dist;
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.round(r(i, 5) * 4) * (Math.PI / 2) + (r(i, 8) < 0.3 ? 0.4 : 0));
+      m.compose(new THREE.Vector3(x, top - h / 2, z), q, new THREE.Vector3(w, h, d));
       ref.current!.setMatrixAt(i, m);
+      // couronnement en retrait (silhouette moins cubique) + feu d'obstacle aérien
+      const ch = 4 + r(i, 7) * 14;
+      const k = 0.55 + r(i, 9) * 0.25;
+      m.compose(new THREE.Vector3(x, top + ch / 2, z), q, new THREE.Vector3(w * k, ch, d * k));
+      crowns.current!.setMatrixAt(i, m);
+      m.compose(new THREE.Vector3(x, top + ch + 1.5, z), q, new THREE.Vector3(0.5, 3, 0.5));
+      beacons.current!.setMatrixAt(i, m);
     }
     ref.current!.instanceMatrix.needsUpdate = true;
+    crowns.current!.instanceMatrix.needsUpdate = true;
+    beacons.current!.instanceMatrix.needsUpdate = true;
   }, [count]);
+  useFrame(({ clock }) => { beaconMat.color.setRGB(Math.sin(clock.elapsedTime * 2.5) > 0.3 ? 2 : 0.15, 0.05, 0.05); });
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, count]} material={mat} frustumCulled={false}>
-      <boxGeometry />
-    </instancedMesh>
+    <>
+      <instancedMesh ref={ref} args={[undefined, undefined, count]} material={mat} frustumCulled={false}><boxGeometry /></instancedMesh>
+      <instancedMesh ref={crowns} args={[undefined, undefined, count]} material={crownMat} frustumCulled={false}><boxGeometry /></instancedMesh>
+      <instancedMesh ref={beacons} args={[undefined, undefined, count]} material={beaconMat} frustumCulled={false}><boxGeometry /></instancedMesh>
+    </>
   );
 }
 
@@ -464,6 +473,7 @@ function Rain({ count }: { count: number }) {
 
 /** Tour-hologramme centrale avec anneaux et éclairs d'orage. */
 function Skyline() {
+  const towerMat = useMemo(() => facadeMaterial({ base: '#20242e', lit: 0.4, intensity: 1.8, seed: 9 }), []);
   const rings = useRef<THREE.Group>(null);
   const flash = useRef<THREE.HemisphereLight>(null);
   const next = useRef(4);
@@ -485,7 +495,7 @@ function Skyline() {
       <group position={[-60, 0, -110]}>
         <mesh position={[0, 20, 0]}>
           <boxGeometry args={[18, 200, 18]} />
-          <meshStandardMaterial color="#090a14" metalness={0.8} roughness={0.4} />
+          <primitive object={towerMat} attach="material" />
         </mesh>
         <mesh position={[0, 60, 9.1]}>
           <planeGeometry args={[8, 8 / (tex.image.width / tex.image.height)]} />
@@ -503,7 +513,7 @@ function Skyline() {
       {/* Lune */}
       <mesh position={[120, 140, -260]}>
         <sphereGeometry args={[14, 24, 24]} />
-        <meshBasicMaterial color="#ffd9f5" />
+        <meshBasicMaterial color="#ffd9f5" fog={false} toneMapped={false} />
       </mesh>
     </>
   );

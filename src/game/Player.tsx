@@ -94,6 +94,7 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
   const controller = useRef<KinematicCharacterController | null>(null);
   const { world } = useRapier();
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  const scene = useThree((s) => s.scene);
   const cls = CLASSES[classId];
   const spawn = useMemo(() => pickSafeSpawn(LOCAL_ID, spawnsFor({ team }, layout)), [layout, team]);
 
@@ -193,6 +194,8 @@ export default function Player({ name, team = 'none', classId, weaponId, defense
         events: combatEvents,
         deployables: useDeployables,
         rules: matchRules,
+        scene,
+        camera,
         teleport: (x: number, y: number, z: number, yaw = 0, pitch = 0) => {
           teleport(x, y, z);
           vel.current.set(0, 0, 0);

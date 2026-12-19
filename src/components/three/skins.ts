@@ -1,5 +1,6 @@
 'use client';
 import * as THREE from 'three';
+import { pbrSet } from '@/game/pbr';
 import { cosmetic, type Equipped, type WeaponSkin } from '@/lib/battlepass';
 
 /**
@@ -140,11 +141,26 @@ export function armorMaterials(eq: Equipped | undefined, fallbackGlow: string, f
   const transparent = opacity < 1;
   const common = { transparent, opacity, depthWrite: !transparent };
   // métal plafonné : un métal pur ne montre que le décor (sombre dans une arène de nuit) et trahit la couleur du skin
-  const plate = new THREE.MeshStandardMaterial({ color: a.plate, metalness: Math.min(a.metal, 0.72), roughness: Math.max(a.rough, 0.2), envMapIntensity: 1.4, ...common });
-  const under = new THREE.MeshStandardMaterial({ color: a.under, metalness: 0.15, roughness: 0.85, ...common });
+  // armure peinte et vernie (clearcoat) avec usure et joints de panneaux en relief
+  const wear = pbrSet('metal', 512);
+  const tile = (t: THREE.Texture, r: number) => { const c = t.clone(); c.repeat.set(r, r); c.needsUpdate = true; return c; };
+  const plate = new THREE.MeshPhysicalMaterial({
+    color: a.plate, metalness: Math.min(a.metal, 0.72), roughness: Math.max(a.rough, 0.2), envMapIntensity: 1.4,
+    normalMap: tile(wear.normalMap, 1.5), normalScale: new THREE.Vector2(0.35, 0.35),
+    clearcoat: a.metal > 0.8 ? 0.4 : 0.85, clearcoatRoughness: 0.12, ...common,
+  });
+  // combinaison : tissu technique mat avec un léger lustre rasant (sheen)
+  const under = new THREE.MeshPhysicalMaterial({
+    color: a.under, metalness: 0.05, roughness: 0.9, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color(a.under).lerp(new THREE.Color('#ffffff'), 0.35),
+    normalMap: tile(pbrSet('rock', 512).normalMap, 4), normalScale: new THREE.Vector2(0.25, 0.25), ...common,
+  });
   const joint = new THREE.MeshStandardMaterial({ color: '#101218', metalness: 0.85, roughness: 0.35, ...common });
   const neon = new THREE.MeshStandardMaterial({ color: glow, emissive: glow, emissiveIntensity: 2.4, toneMapped: false, ...common });
-  const visor = new THREE.MeshStandardMaterial({ color: '#05060a', emissive: glow, emissiveIntensity: 0.9, metalness: 1, roughness: 0.05, ...common });
+  // visière : verre traité à couche mince (reflets irisés), légèrement rétroéclairée
+  const visor = new THREE.MeshPhysicalMaterial({
+    color: '#05060a', emissive: glow, emissiveIntensity: 0.6, metalness: 0.9, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02,
+    iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [180, 520], envMapIntensity: 2, ...common,
+  });
   const skin = new THREE.MeshStandardMaterial({ color: '#1a1c24', metalness: 0.3, roughness: 0.6, ...common });
   if (a.anim) {
     animated.add({ mat: neon, base: new THREE.Color(glow), mode: a.anim, field: 'emissive', intensity: 2.4 });

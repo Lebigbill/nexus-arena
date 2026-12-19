@@ -220,3 +220,20 @@ export function reactorPlateTexture(): THREE.Texture {
   cache.set(key, t);
   return t;
 }
+
+/** Point lumineux rond et flou (particules) : évite les carrés des points WebGL. */
+export function softDotTexture(): THREE.Texture {
+  const key = 'softdot';
+  if (cache.has(key)) return cache.get(key)!;
+  const [c, g] = canvas(64, 64);
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.25, 'rgba(255,255,255,0.85)');
+  grd.addColorStop(0.6, 'rgba(255,255,255,0.25)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  cache.set(key, t);
+  return t;
+}

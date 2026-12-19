@@ -2,6 +2,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useMemo } from 'react';
 import * as THREE from 'three';
+import { softDotTexture } from './textures';
 import { fxQueue, type FxRequest } from './combat/fx';
 
 const SPARK_MAX = 800;
@@ -28,7 +29,7 @@ export default function FxLayer() {
     sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
     sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3));
     const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({
-      size: 0.13, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      size: 0.2, map: softDotTexture(), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
     }));
     sparks.frustumCulled = false;
     group.add(sparks);
