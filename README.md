@@ -144,6 +144,10 @@ Sans cette étape, le lien de confirmation d'email renverrait vers `localhost`.
   - relief et rugosité calculés à partir des textures ;
   - occlusion ambiante (N8AO) ;
   - ombres plus fines et étalonnage ACES.
+- **Matériaux PBR procéduraux** (`src/game/pbr.ts`) : béton (pores, fissures, flaques), tôle rivetée, grès stratifié, sable de verre ondulé et plaques antidérapantes. Chaque matériau a une carte de couleur, de relief et de rugosité, calculées en code et raccordables. Les textures sont projetées à l'échelle du monde, sans étirement. Elles font 1024 px en qualité élevée et 512 px sinon ; en qualité basse, pas de carte de relief.
+- **Décor moins cubique** (`src/game/shapes.ts`) : arêtes chanfreinées partout ; roches et murs de ruine érodés ; rochers instanciés ; dunes en relief autour de l'arène du désert ; canalisations dans Kepler ; quilles sous les plateformes du Noyau ; corniches, pilastres et rambardes à Néo-Tokyo. Armes et personnages ont aussi des arêtes arrondies. Les collisions restent des boîtes, le gameplay ne change pas.
+- **Ciels procéduraux** (`src/game/SkyDome.tsx`) : ciel martien poussiéreux avec soleil au halo bleuté, qui s'assombrit pendant les tempêtes ; ciel de nuit à Néo-Tokyo avec smog éclairé par la ville.
+- **Qualité élevée** : occlusion ambiante en pleine résolution, léger grain de film et légère aberration chromatique sur les bords.
 - **Rampes et passerelles** : elles s'arrêtent au bord des plateformes au lieu de s'y enfoncer. Les plateformes mobiles du Noyau font des allers-retours dans leur quart de cercle et ne croisent plus les rampes.
 
 ## Sons, effets et performances

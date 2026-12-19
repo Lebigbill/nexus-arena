@@ -5,7 +5,9 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Quality } from '@/store/settings';
 import { matchRules, setHazard } from '../modes/rules';
-import { silicaTexture } from '../textures';
+import { pbrMaterial } from '../pbr';
+import { boulderGeometry, fbm3, organicBox } from '../shapes';
+import { SkyDome, type SkyParams } from '../SkyDome';
 import { Blocks, Ramps, buildMinimap, buildNav, hash, type Block, type Ramp } from './kit';
 import type { MapLayout, Vec3 } from './types';
 
@@ -96,6 +98,13 @@ let navCache: MapLayout['nav'] | null = null;
 // ---------------------------------------------------------------- tempête
 
 const STORM_PERIOD = 100;
+
+/** Ciel martien : jour poussiéreux couleur caramel, soleil petit au halo bleuté. */
+const MARS_SKY: SkyParams = {
+  zenith: '#5a3a30', horizon: '#c9987a', ground: '#7a4130',
+  sunDir: [90, 120, 50], sun: '#fff6e8', sunSize: 0.99965, halo: '#a9c4e8', haloPower: 14,
+  clouds: 0.35, cloudColor: '#e8b28a', cloudSpeed: 0.006, cloudScale: 1.6,
+};
 /** Intensité de la tempête (0..1) selon l'horloge de partie partagée. */
 export function stormLevel(elapsed: number) {
   const t = elapsed % STORM_PERIOD;
@@ -106,7 +115,7 @@ export function stormLevel(elapsed: number) {
   return 0;
 }
 
-function Sandstorm({ count }: { count: number }) {
+function Sandstorm({ count, sky }: { count: number; sky: React.MutableRefObject<THREE.ShaderMaterial | null> }) {
   const { scene, camera } = useThree();
   const pts = useRef<THREE.Points>(null);
   const mat = useRef<THREE.PointsMaterial>(null);
@@ -126,6 +135,7 @@ function Sandstorm({ count }: { count: number }) {
       fog.color.copy(base.fog).lerp(base.storm, lvl);
     }
     if (scene.background instanceof THREE.Color) scene.background.copy(base.sky).lerp(base.skyStorm, lvl);
+    if (sky.current) { sky.current.uniforms.uHaze.value = lvl * 0.92; sky.current.uniforms.uHazeColor.value.copy(base.storm); }
     const t = matchRules.elapsed() % STORM_PERIOD;
     setHazard('storm', lvl > 0.5 ? 'Tempête de sable — visibilité réduite' : t > 50 && t < 60 ? `Tempête de sable imminente (${Math.ceil(60 - t)} s)` : null);
     if (!pts.current || !mat.current) return;
@@ -149,21 +159,26 @@ function Sandstorm({ count }: { count: number }) {
 
 // ---------------------------------------------------------------- décor
 
-function Ruins() {
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#6d5a52', roughness: 0.9, metalness: 0.1 }), []);
-  const trim = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3a3438', roughness: 0.6, metalness: 0.5 }), []);
+function Ruins({ quality }: { quality: Quality }) {
+  const mat = useMemo(() => pbrMaterial('rock', quality, { color: '#c49a84', roughness: 1, normalScale: 1.4 }), [quality]);
+  const geos = useMemo(() => RUINS.map(([x, z, len, h, rot], i) =>
+    organicBox(len, h, 0.7, { radius: 0.2, amp: 0.12, freq: 0.9, seed: 40 + i, seg: 2.4, breakTop: 0.9, world: { x, y: h / 2, z, rotY: rot }, tile: 3 })), []);
+  const rubble = useMemo(() => [0, 1, 2].map((k) => boulderGeometry(k * 5 + 11, 1)), []);
   return (
     <>
       {RUINS.map(([x, z, len, h, rot], i) => (
         <group key={i} position={[x, h / 2, z]} rotation={[0, rot, 0]}>
           <CuboidCollider args={[len / 2, h / 2, 0.35]} />
-          <mesh material={mat} castShadow receiveShadow><boxGeometry args={[len, h, 0.7]} /></mesh>
-          {/* bord supérieur cassé */}
-          {Array.from({ length: Math.max(1, Math.floor(len / 2)) }, (_, k) => (
-            <mesh key={k} material={trim} position={[-len / 2 + 1 + k * 2, h / 2 + hash(i, k) * 0.6, 0]} castShadow>
-              <boxGeometry args={[1.2 + hash(k, i), 0.3 + hash(i, k) * 1.2, 0.75]} />
-            </mesh>
-          ))}
+          <mesh material={mat} geometry={geos[i]} castShadow receiveShadow />
+          {/* gravats au pied du mur */}
+          {Array.from({ length: Math.max(2, Math.floor(len / 2.5)) }, (_, k) => {
+            const s = 0.18 + hash(i, k + 3) * 0.35;
+            return (
+              <mesh key={k} material={mat} geometry={rubble[(i + k) % 3]} castShadow receiveShadow
+                position={[-len / 2 + 0.5 + hash(k, i + 1) * (len - 1), -h / 2 + s * 0.4, (hash(i + 2, k) > 0.5 ? 1 : -1) * (0.5 + hash(k, i) * 0.5)]}
+                rotation={[0, hash(i, k) * 6, 0]} scale={[s * 1.3, s, s]} />
+            );
+          })}
         </group>
       ))}
     </>
@@ -171,7 +186,7 @@ function Ruins() {
 }
 
 function Crystals() {
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ff4a2a', emissive: '#7a0c04', emissiveIntensity: 0.9, roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.88 }), []);
+  const mat = useMemo(() => new THREE.MeshPhysicalMaterial({ color: '#ff4a2a', emissive: '#7a0c04', emissiveIntensity: 0.9, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.85, clearcoat: 1, clearcoatRoughness: 0.05, ior: 1.6, flatShading: true, envMapIntensity: 2 }), []);
   return (
     <>
       {CRYSTALS.map(([x, z, r, h], i) => (
@@ -183,7 +198,7 @@ function Crystals() {
             return (
               <mesh key={k} material={mat} castShadow position={[k === 0 ? 0 : Math.cos(a) * r * 0.9, (h * sc) / 2, k === 0 ? 0 : Math.sin(a) * r * 0.9]}
                 rotation={[k === 0 ? 0 : (hash(k, i) - 0.5) * 0.6, a, k === 0 ? 0 : (hash(i, k) - 0.5) * 0.6]}>
-                <cylinderGeometry args={[0, r * sc, h * sc, 6]} />
+                <cylinderGeometry args={[r * sc * 0.12, r * sc * 0.7, h * sc, 6, 3]} />
               </mesh>
             );
           })}
@@ -222,25 +237,36 @@ function Shards({ count }: { count: number }) {
   );
 }
 
-/** Dunes au-delà de la zone jouable + bords invisibles. */
-function Horizon() {
-  const dunes = useMemo(() => Array.from({ length: 26 }, (_, i) => {
-    const a = (i / 26) * Math.PI * 2 + hash(i) * 0.2;
-    const r = 110 + hash(i, 2) * 70;
-    return { x: Math.cos(a) * r, z: Math.sin(a) * r, s: 25 + hash(i, 3) * 35, h: 6 + hash(i, 4) * 14 };
-  }), []);
+/** Hauteur du terrain : plat dans l'arène, dunes au-delà. */
+export function duneHeight(x: number, z: number) {
+  const d = Math.max(Math.abs(x), Math.abs(z)) - 77;
+  if (d <= 0) return 0;
+  const t = THREE.MathUtils.smoothstep(d, 0, 45);
+  const ridge = 1 - Math.abs(fbm3(x * 0.012, 0, z * 0.02, 4, 5) * 2 - 1);
+  const swell = fbm3(x * 0.006, 3, z * 0.006, 3, 9);
+  return (ridge * ridge * 24 + swell * 18) * t + Math.max(0, d - 120) * 0.12;
+}
+
+/** Sol de verre et dunes (un seul maillage) + bords invisibles. */
+function Terrain({ quality }: { quality: Quality }) {
+  const geo = useMemo(() => {
+    const seg = quality === 'high' ? 280 : quality === 'medium' ? 200 : 120;
+    const g = new THREE.PlaneGeometry(760, 760, seg, seg);
+    g.rotateX(-Math.PI / 2);
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), z = pos.getZ(i);
+      pos.setY(i, duneHeight(x, z));
+      uv.setXY(i, x / 7, z / 7);
+    }
+    g.computeVertexNormals();
+    return g;
+  }, [quality]);
+  const mat = useMemo(() => pbrMaterial('sand', quality, { color: '#c47a5e', roughness: 1, normalScale: 0.9, physical: true, clearcoat: 0.35 }), [quality]);
   return (
     <>
-      {dunes.map((d, i) => (
-        <mesh key={i} position={[d.x, -2, d.z]} scale={[d.s, d.h, d.s * 0.7]} receiveShadow>
-          <sphereGeometry args={[1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2]} />
-          <meshStandardMaterial color="#a8432a" roughness={0.95} flatShading />
-        </mesh>
-      ))}
-      <mesh position={[0, -1.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[900, 900]} />
-        <meshStandardMaterial color="#8a3420" roughness={1} />
-      </mesh>
+      <mesh geometry={geo} material={mat} receiveShadow />
       {/* murs invisibles en bord de zone */}
       <RigidBody type="fixed" colliders={false}>
         {[[0, -74], [0, 74], [-74, 0], [74, 0]].map(([x, z], i) => (
@@ -251,12 +277,45 @@ function Horizon() {
   );
 }
 
+/** Rochers instanciés : gros blocs dans les dunes, cailloux dans l'arène (sans collision). */
+function Boulders({ quality }: { quality: Quality }) {
+  const mat = useMemo(() => pbrMaterial('rock', quality, { color: '#8f5a48', roughness: 1, normalScale: 1.2 }), [quality]);
+  const sets = useMemo(() => [0, 1, 2].map((k) => {
+    const geo = boulderGeometry(k * 13 + 2, quality === 'low' ? 2 : 3);
+    const n = quality === 'low' ? 30 : quality === 'medium' ? 60 : 90;
+    const list: THREE.Matrix4[] = [];
+    const o = new THREE.Object3D();
+    for (let i = 0; i < n * 4 && list.length < n; i++) {
+      const inside = i % 3 === 0;
+      const x = (hash(i, 31 + k) - 0.5) * (inside ? 146 : 520);
+      const z = (hash(i, 41 + k) - 0.5) * (inside ? 146 : 520);
+      const edge = Math.max(Math.abs(x), Math.abs(z));
+      if (!inside && edge < 82) continue;
+      if (inside && (blockedByProps(x, z) || BLOCKS.slice(1).some((b) => Math.abs(x - b.x) < b.w / 2 + 2 && Math.abs(z - b.z) < b.d / 2 + 2) || Math.abs(x) < 14 && Math.abs(z) < 14)) continue;
+      const s = inside ? 0.12 + hash(i, 7) * 0.3 : 1.2 + hash(i, 8) ** 2 * 7;
+      o.position.set(x, duneHeight(x, z) + s * 0.15, z);
+      o.rotation.set(0, hash(i, 9) * 6.28, 0);
+      o.scale.set(s * (0.8 + hash(i, 10) * 0.6), s, s * (0.8 + hash(i, 11) * 0.6));
+      o.updateMatrix();
+      list.push(o.matrix.clone());
+    }
+    return { geo, list };
+  }), [quality]);
+  return (
+    <>
+      {sets.map((st, k) => (
+        <instancedMesh key={k} args={[st.geo, mat, st.list.length]} castShadow={quality === 'high'} receiveShadow
+          ref={(m) => { if (m) { st.list.forEach((mx, i) => m.setMatrixAt(i, mx)); m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); } }} />
+      ))}
+    </>
+  );
+}
+
 function Sky() {
   return (
     <>
       <mesh position={[-180, 140, -260]}><sphereGeometry args={[9, 16, 12]} /><meshBasicMaterial color="#d9c2a8" fog={false} /></mesh>
       <mesh position={[220, 90, -300]}><sphereGeometry args={[4, 12, 8]} /><meshBasicMaterial color="#b9a088" fog={false} /></mesh>
-      <mesh position={[260, 200, 150]}><sphereGeometry args={[14, 16, 12]} /><meshBasicMaterial color="#fff2d8" fog={false} /></mesh>
     </>
   );
 }
@@ -280,14 +339,10 @@ function Domes() {
 }
 
 export default function Desert({ quality }: { quality: Quality }) {
+  const skyRef = useRef<THREE.ShaderMaterial | null>(null);
   const mult = quality === 'low' ? 0.35 : quality === 'medium' ? 0.7 : 1;
-  const groundMat = useMemo(() => {
-    const t = silicaTexture().clone();
-    t.needsUpdate = true;
-    t.repeat.set(14, 14);
-    return new THREE.MeshPhysicalMaterial({ map: t, color: '#ffffff', roughness: 0.18, metalness: 0.15, clearcoat: 0.6, clearcoatRoughness: 0.2 });
-  }, []);
-  const rockMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#7a4a3c', roughness: 0.85 }), []);
+  const rockMat = useMemo(() => pbrMaterial('rock', quality, { color: '#a06a55', roughness: 1, normalScale: 1.3 }), [quality]);
+  const plazaMat = useMemo(() => pbrMaterial('concrete', quality, { color: '#a99088', roughness: 1 }), [quality]);
   return (
     <>
       <color attach="background" args={[DESERT_LAYOUT.background]} />
@@ -300,17 +355,19 @@ export default function Desert({ quality }: { quality: Quality }) {
         shadow-camera-left={-80} shadow-camera-right={80} shadow-camera-top={80} shadow-camera-bottom={-80} shadow-camera-far={300} shadow-bias={-0.0005}
       />
       <RigidBody type="fixed" colliders={false} friction={0.3}>
-        <Blocks blocks={BLOCKS} material={(b, i) => (i === 0 ? groundMat : rockMat)} />
+        <Blocks blocks={BLOCKS} material={(b, i) => (i === 5 ? plazaMat : rockMat)} style={(b, i) => (i === 5 ? 'bevel' : 'rock')} radius={0.25} hidden={(b, i) => i === 0} />
         <Ramps blocks={BLOCKS} ramps={RAMPS} color="#4a3a38" accent="#ff9d00" />
-        <Ruins />
+        <Ruins quality={quality} />
         <Crystals />
       </RigidBody>
       <Domes />
       <Shards count={Math.round(900 * mult)} />
-      <Horizon />
+      <Terrain quality={quality} />
+      <Boulders quality={quality} />
       <Sky />
+      <SkyDome p={MARS_SKY} onReady={(h) => { skyRef.current = h.material; }} />
       <pointLight position={[0, 4, 0]} color="#ff3355" intensity={30} distance={18} />
-      <Sandstorm count={Math.round(2500 * mult)} />
+      <Sandstorm count={Math.round(2500 * mult)} sky={skyRef} />
     </>
   );
 }

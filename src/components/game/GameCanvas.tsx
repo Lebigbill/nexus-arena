@@ -1,7 +1,7 @@
 'use client';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
-import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, N8AO, SMAA, Vignette } from '@react-three/postprocessing';
+import { Bloom, BrightnessContrast, EffectComposer, HueSaturation, N8AO, SMAA, Vignette, ChromaticAberration, Noise } from '@react-three/postprocessing';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { PerformanceMonitor } from '@react-three/drei';
 import * as THREE from 'three';
@@ -53,6 +53,9 @@ const DPR_RANGE: Record<'low' | 'medium' | 'high', [number, number]> = {
 };
 
 export interface TrainingConfig { bots: BotSpec[]; difficulty: Difficulty }
+
+/** Aberration chromatique très légère, sur les bords seulement (objectif réel). */
+const CA_OFFSET = new THREE.Vector2(0.0007, 0.0007);
 
 export default function GameCanvas({ mapId, training, session }: { mapId: MapId; training?: TrainingConfig; session?: NetSession }) {
   const profileName = useAuth((s) => s.profile?.username) ?? 'VOUS';
@@ -119,10 +122,12 @@ export default function GameCanvas({ mapId, training, session }: { mapId: MapId;
           <RealismPass quality={quality} />
           {quality === 'high' && (
             <EffectComposer multisampling={4} enableNormalPass={false}>
-              <N8AO aoRadius={1.6} distanceFalloff={0.8} intensity={2.2} quality="medium" halfRes />
+              <N8AO aoRadius={2} distanceFalloff={0.9} intensity={2.6} quality="high" aoSamples={16} denoiseSamples={8} />
               <Bloom intensity={1.0} luminanceThreshold={0.85} luminanceSmoothing={0.2} mipmapBlur />
               <HueSaturation saturation={0.06} />
-              <BrightnessContrast contrast={0.06} />
+              <BrightnessContrast contrast={0.07} />
+              <ChromaticAberration offset={CA_OFFSET} radialModulation modulationOffset={0.45} />
+              <Noise premultiply opacity={0.25} />
               <Vignette offset={0.3} darkness={0.65} />
             </EffectComposer>
           )}

@@ -10,7 +10,8 @@ import { fx } from '../combat/fx';
 import { simulationFrozen } from '../CombatSystem';
 import { LOCAL_ID } from '../Player';
 import { matchRules, movingPlatforms, setHazard } from '../modes/rules';
-import { reactorPlateTexture } from '../textures';
+import { pbrMaterial } from '../pbr';
+import { rbox } from '../shapes';
 import { Blocks, Ramps, buildMinimap, buildNav, hash, type Block, type Ramp } from './kit';
 import type { MapLayout } from './types';
 
@@ -147,7 +148,8 @@ function OrbitPlatform({ phase }: { phase: number }) {
   return (
     <RigidBody ref={body} type="kinematicPosition" colliders={false} position={[Math.cos(phase) * ORBIT_R, ORBIT_TOP - 0.25, Math.sin(phase) * ORBIT_R]}>
       <CuboidCollider ref={col} args={[2.25, 0.25, 2.25]} />
-      <mesh castShadow receiveShadow><boxGeometry args={[4.5, 0.5, 4.5]} /><meshStandardMaterial color="#2d3550" metalness={0.8} roughness={0.3} /></mesh>
+      <mesh castShadow receiveShadow geometry={rbox(4.5, 0.5, 4.5, 0.3)} material={orbitMat()} />
+      <mesh position={[0, -0.45, 0]} material={orbitMat()}><cylinderGeometry args={[1.9, 0.9, 0.5, 8]} /></mesh>
       <mesh position={[0, 0.26, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[1.4, 1.7, 32]} /><meshBasicMaterial color="#00f0ff" toneMapped={false} /></mesh>
       <mesh position={[0, -0.6, 0]}><coneGeometry args={[1, 1.2, 12, 1, true]} /><meshBasicMaterial color="#00f0ff" transparent opacity={0.35} toneMapped={false} depthWrite={false} /></mesh>
     </RigidBody>
@@ -212,15 +214,49 @@ function PlasmaLane({ index }: { index: number }) {
   );
 }
 
+// ---------------------------------------------------------------- dessous des plateformes
+
+let _orbitMat: THREE.Material | null = null;
+const orbitMat = () => (_orbitMat ??= new THREE.MeshStandardMaterial({ color: '#2d3550', metalness: 0.85, roughness: 0.3 }));
+
+/** Quilles et nervures sous les plateformes : elles ne flottent plus comme des dalles. */
+function Undersides() {
+  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2028', metalness: 0.85, roughness: 0.4 }), []);
+  const glow = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ff9d00', toneMapped: false }), []);
+  return (
+    <>
+      {BLOCKS.map((b, i) => {
+        const h = b.h ?? 1;
+        const r = Math.min(b.w, b.d) * 0.42;
+        const depth = Math.min(5, 1.5 + r * 0.5);
+        return (
+          <group key={i} position={[b.x, b.top - h, b.z]} rotation={[0, b.rotY ?? 0, 0]}>
+            <mesh material={mat} position={[0, -depth / 2, 0]} rotation={[0, Math.PI / 4, 0]} scale={[b.w / Math.min(b.w, b.d), 1, b.d / Math.min(b.w, b.d)]}>
+              <cylinderGeometry args={[r * 1.3, r * 0.25, depth, 4, 1]} />
+            </mesh>
+            <mesh material={glow} position={[0, -depth - 0.05, 0]}><cylinderGeometry args={[r * 0.3, r * 0.3, 0.1, 16]} /></mesh>
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
 // ---------------------------------------------------------------- enceinte du réacteur
 
 function Containment({ quality }: { quality: Quality }) {
   const panels = quality === 'low' ? 24 : 40;
+  const wallMat = useMemo(() => {
+    const m = pbrMaterial('metal', quality, { color: '#5a4048', metalness: 0.8, roughness: 1, repeat: [70, 20] });
+    m.side = THREE.BackSide;
+    return m;
+  }, [quality]);
+  const armMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3a2e34', metalness: 0.85, roughness: 0.35 }), []);
   return (
     <group>
       <mesh position={[0, 10, 0]}>
         <cylinderGeometry args={[52, 52, 90, panels, 1, true]} />
-        <meshStandardMaterial color="#1a1014" metalness={0.8} roughness={0.5} side={THREE.BackSide} />
+        <primitive object={wallMat} attach="material" />
       </mesh>
       {Array.from({ length: panels }, (_, i) => {
         const a = (i / panels) * Math.PI * 2;
@@ -239,22 +275,19 @@ function Containment({ quality }: { quality: Quality }) {
       <pointLight position={[0, -20, 0]} color="#ff4a10" intensity={200} distance={60} decay={1.5} />
       {/* bras de maintien des plateformes */}
       {OUTER.map((b, i) => (
-        <mesh key={i} position={[b.x * 1.35, b.top - 4, b.z * 1.35]} rotation={[0, -(i * Math.PI) / 4, Math.PI / 2 - 0.5]}>
-          <boxGeometry args={[18, 0.8, 0.8]} />
-          <meshStandardMaterial color="#2a2228" metalness={0.8} roughness={0.4} />
-        </mesh>
+        <group key={i} position={[b.x * 1.35, b.top - 4, b.z * 1.35]} rotation={[0, -(i * Math.PI) / 4, Math.PI / 2 - 0.5]}>
+          <mesh material={armMat} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.45, 0.6, 18, 12]} /></mesh>
+          {[-6, 0, 6].map((x) => (
+            <mesh key={x} material={armMat} position={[x, 0, 0]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.75, 0.75, 0.5, 12]} /></mesh>
+          ))}
+        </group>
       ))}
     </group>
   );
 }
 
 export default function Core({ quality }: { quality: Quality }) {
-  const plateMat = useMemo(() => {
-    const t = reactorPlateTexture().clone();
-    t.needsUpdate = true;
-    t.repeat.set(2, 2);
-    return new THREE.MeshStandardMaterial({ map: t, metalness: 0.7, roughness: 0.4, color: '#d8c8d0' });
-  }, []);
+  const plateMat = useMemo(() => pbrMaterial('plate', quality, { color: '#c4b0ba', metalness: 0.8, roughness: 1, envMapIntensity: 1.3 }), [quality]);
   return (
     <>
       <color attach="background" args={[CORE_LAYOUT.background]} />
@@ -264,11 +297,12 @@ export default function Core({ quality }: { quality: Quality }) {
       <directionalLight position={[0, 40, 0]} intensity={0.6} color="#ffd0a0" castShadow={quality === 'high'}
         shadow-camera-left={-40} shadow-camera-right={40} shadow-camera-top={40} shadow-camera-bottom={-40} shadow-camera-far={80} />
       <RigidBody type="fixed" colliders={false} friction={0.25}>
-        <Blocks blocks={BLOCKS} material={plateMat} />
+        <Blocks blocks={BLOCKS} material={plateMat} radius={0.15} tile={3} />
         <Ramps blocks={BLOCKS} ramps={RAMPS} color="#3a2a32" accent="#ff9d00" />
       </RigidBody>
       {[0, 1, 2, 3].map((k) => <OrbitPlatform key={k} phase={Math.PI / 4 + (k * Math.PI) / 2} />)}
       {OUTER.map((_, i) => <PlasmaLane key={i} index={i} />)}
+      <Undersides />
       <EnergyCore />
       <Containment quality={quality} />
     </>

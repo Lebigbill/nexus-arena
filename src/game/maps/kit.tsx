@@ -1,6 +1,10 @@
 'use client';
 import { CuboidCollider } from '@react-three/rapier';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { useSettings } from '@/store/settings';
+import { pbrMaterial, worldBoxUV } from '../pbr';
+import { bevelBox, organicBox } from '../shapes';
 import * as THREE from 'three';
 import type { MapLayout, Vec3 } from './types';
 
@@ -161,25 +165,46 @@ export function buildMinimap(blocks: Block[], ramps: Ramp[]): MapLayout['minimap
 }
 
 /** Blocs avec collisions, regroupés par matériau. À placer dans un <RigidBody type="fixed">. */
-export function Blocks({ blocks, material, edgeGlow = true, castShadow = true }: { blocks: Block[]; material: THREE.Material | ((b: Block, i: number) => THREE.Material); edgeGlow?: boolean; castShadow?: boolean }) {
+export type BlockStyle = 'bevel' | 'rock' | 'box';
+
+/**
+ * Blocs de décor : collision en boîte exacte, visuel aux arêtes chanfreinées
+ * (« bevel ») ou érodé (« rock »), textures projetées à l'échelle du monde.
+ */
+export function Blocks({ blocks, material, edgeGlow = true, castShadow = true, style = 'bevel', radius = 0.18, tile = 4, hidden }: {
+  blocks: Block[]; material: THREE.Material | ((b: Block, i: number) => THREE.Material); edgeGlow?: boolean; castShadow?: boolean;
+  style?: BlockStyle | ((b: Block, i: number) => BlockStyle); radius?: number; tile?: number; hidden?: (b: Block, i: number) => boolean;
+}) {
+  const geos = useMemo(() => blocks.map((b, i) => {
+    const h = b.h ?? 1;
+    const st = typeof style === 'function' ? style(b, i) : style;
+    const world = { x: b.x, y: b.top - h / 2, z: b.z, rotY: b.rotY ?? 0 };
+    if (st === 'rock') return organicBox(b.w, h, b.d, { radius: Math.min(1.2, b.w / 6), amp: 0.45, freq: 0.28, seed: i * 7 + 3, world, tile });
+    if (st === 'box') {
+      const g = new THREE.BoxGeometry(b.w, h, b.d);
+      worldBoxUV(g, new THREE.Matrix4().compose(new THREE.Vector3(world.x, world.y, world.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), world.rotY), new THREE.Vector3(1, 1, 1)), tile);
+      return g;
+    }
+    return bevelBox(b.w, h, b.d, radius, world, tile);
+  }), [blocks, style, radius, tile]);
+  useEffect(() => () => geos.forEach((g) => g.dispose()), [geos]);
   return (
     <>
       {blocks.map((b, i) => {
         const h = b.h ?? 1;
         const mat = typeof material === 'function' ? material(b, i) : material;
+        const ins = Math.min(radius, 0.3) * 0.7;
         return (
           <group key={i} position={[b.x, b.top - h / 2, b.z]} rotation={[0, b.rotY ?? 0, 0]}>
             <CuboidCollider args={[b.w / 2, h / 2, b.d / 2]} />
-            <mesh material={mat} castShadow={castShadow} receiveShadow>
-              <boxGeometry args={[b.w, h, b.d]} />
-            </mesh>
+            {!hidden?.(b, i) && <mesh material={mat} geometry={geos[i]} castShadow={castShadow} receiveShadow />}
             {edgeGlow && b.accent && (
               <>
-                {[[0, b.d / 2], [0, -b.d / 2]].map(([x, z], k) => (
-                  <mesh key={`x${k}`} position={[x, h / 2 + 0.01, z]}><boxGeometry args={[b.w, 0.05, 0.08]} /><meshBasicMaterial color={b.accent} toneMapped={false} /></mesh>
+                {[[0, b.d / 2 - ins], [0, -b.d / 2 + ins]].map(([x, z], k) => (
+                  <mesh key={`x${k}`} position={[x, h / 2 + 0.01, z]}><boxGeometry args={[b.w - ins * 2, 0.04, 0.07]} /><meshBasicMaterial color={b.accent} toneMapped={false} /></mesh>
                 ))}
-                {[[b.w / 2, 0], [-b.w / 2, 0]].map(([x, z], k) => (
-                  <mesh key={`z${k}`} position={[x, h / 2 + 0.01, z]}><boxGeometry args={[0.08, 0.05, b.d]} /><meshBasicMaterial color={b.accent} toneMapped={false} /></mesh>
+                {[[b.w / 2 - ins, 0], [-b.w / 2 + ins, 0]].map(([x, z], k) => (
+                  <mesh key={`z${k}`} position={[x, h / 2 + 0.01, z]}><boxGeometry args={[0.07, 0.04, b.d - ins * 2]} /><meshBasicMaterial color={b.accent} toneMapped={false} /></mesh>
                 ))}
               </>
             )}
@@ -190,7 +215,6 @@ export function Blocks({ blocks, material, edgeGlow = true, castShadow = true }:
   );
 }
 
-/** Rampes / passerelles entre blocs, avec collisions et liserés lumineux. */
 export function Ramps({ blocks, ramps, color = '#2a2f45', accent = '#00f0ff' }: { blocks: Block[]; ramps: Ramp[]; color?: string; accent?: string }) {
   const geoms = useMemo(() => ramps.map((r) => {
     const e = rampEnds(blocks, r);
@@ -199,16 +223,32 @@ export function Ramps({ blocks, ramps, color = '#2a2f45', accent = '#00f0ff' }: 
     const slabOffset = g.slabMid.clone().sub(g.mid).applyQuaternion(g.quat.clone().invert());
     return { ...g, w: e.w, slabOffset };
   }), [blocks, ramps]);
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color, metalness: 0.75, roughness: 0.32 }), [color]);
+  const quality = useSettings((st) => st.quality);
+  const mat = useMemo(() => pbrMaterial('plate', quality, { color: new THREE.Color(color).multiplyScalar(1.6), metalness: 0.8, roughness: 0.9, envMapIntensity: 1.2 }), [color, quality]);
+  const slabs = useMemo(() => geoms.map((g) => {
+    const geo = new RoundedBoxGeometry(g.w, 0.3, g.length + g.ext, 2, 0.06);
+    worldBoxUV(geo, new THREE.Matrix4(), 3);
+    return geo;
+  }), [geoms]);
+  useEffect(() => () => slabs.forEach((x) => x.dispose()), [slabs]);
   const trim = useMemo(() => new THREE.MeshStandardMaterial({ color: '#15151c', metalness: 0.9, roughness: 0.25 }), []);
   return (
     <>
       {geoms.map((g, i) => (
         <group key={i} position={g.mid} quaternion={g.quat}>
           <CuboidCollider args={[g.w / 2, 0.15, g.length / 2]} />
-          <mesh material={mat} position={g.slabOffset} receiveShadow castShadow>
-            <boxGeometry args={[g.w, 0.3, g.length + g.ext]} />
-          </mesh>
+          <mesh material={mat} geometry={slabs[i]} position={g.slabOffset} receiveShadow castShadow />
+          {/* poutres longitudinales sous le tablier */}
+          {[-1, 1].map((s) => (
+            <mesh key={`b${s}`} material={trim} position={[s * (g.w / 2 - 0.35), -0.28, 0]} castShadow>
+              <boxGeometry args={[0.16, 0.26, Math.max(0.5, g.length - 0.6)]} />
+            </mesh>
+          ))}
+          {Array.from({ length: Math.max(0, Math.floor(g.length / 3) - 1) }, (_, k) => (
+            <mesh key={`t${k}`} material={trim} position={[0, -0.22, -g.length / 2 + ((k + 1) * g.length) / Math.floor(g.length / 3)]}>
+              <boxGeometry args={[g.w - 0.6, 0.12, 0.14]} />
+            </mesh>
+          ))}
           {[-1, 1].map((s) => (
             <group key={s}>
               {/* bordure métallique + liseré néon, limités à la longueur utile de la rampe */}

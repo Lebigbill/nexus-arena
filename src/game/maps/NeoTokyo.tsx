@@ -4,7 +4,18 @@ import { CuboidCollider, CylinderCollider, RigidBody } from '@react-three/rapier
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Quality } from '@/store/settings';
-import { helipadTexture, neonSignTexture, rooftopTexture, windowTexture } from '../textures';
+import { useSettings } from '@/store/settings';
+import { pbrMaterial, pbrSet } from '../pbr';
+import { rbox } from '../shapes';
+import { SkyDome, type SkyParams } from '../SkyDome';
+import { helipadTexture, neonSignTexture, windowTexture } from '../textures';
+
+/** Ciel de nuit : smog bas éclairé par la ville (magenta), nuages qui défilent. */
+const TOKYO_SKY: SkyParams = {
+  zenith: '#030208', horizon: '#3a1238', ground: '#140818',
+  sunDir: [120, 140, -260], sun: '#ffe6f6', sunSize: 0.9993, halo: '#7a3a8a', haloPower: 20,
+  clouds: 0.75, cloudColor: '#2a1430', cloudSpeed: 0.02, cloudScale: 2.2, stars: 0.15,
+};
 import type { MapLayout, Vec3 } from './types';
 import { RAMP_OVERLAP } from './kit';
 
@@ -116,8 +127,8 @@ function bridgeGeometry(a: Roof, b: Roof) {
   return { mid, quat, euler, length, p1, p2 };
 }
 
-function Buildings() {
-  const roofTex = useMemo(() => rooftopTexture(), []);
+function Buildings({ quality }: { quality: Quality }) {
+  const ledgeMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2d40', metalness: 0.8, roughness: 0.35 }), []);
   const helipad = useMemo(() => helipadTexture(), []);
   const materials = useMemo(
     () =>
@@ -126,16 +137,17 @@ function Buildings() {
         const win = windowTexture(i + 3).clone();
         win.needsUpdate = true;
         win.repeat.set(roof.w / 14, height / 60);
+        const facade = pbrSet('metal', quality === 'high' ? 1024 : 512);
+        const rep = (t: THREE.Texture) => { const c = t.clone(); c.repeat.set(roof.w / 6, height / 6); c.needsUpdate = true; return c; };
         const side = new THREE.MeshStandardMaterial({
-          color: '#0d0f1c', metalness: 0.6, roughness: 0.55, emissive: '#ffffff', emissiveMap: win, emissiveIntensity: 0.9,
+          color: '#1a1d2c', metalness: 0.7, roughness: 1, roughnessMap: rep(facade.roughnessMap), normalMap: quality === 'low' ? null : rep(facade.normalMap),
+          emissive: '#ffffff', emissiveMap: win, emissiveIntensity: 0.9,
         });
-        const top = roofTex.clone();
-        top.needsUpdate = true;
-        top.repeat.set(roof.w / 6, roof.d / 6);
-        const roofMat = new THREE.MeshStandardMaterial({ map: top, metalness: 0.35, roughness: 0.25, color: '#9aa0c0' });
+        // toit en béton détrempé : flaques brillantes (rugosité basse) qui reflètent les néons
+        const roofMat = pbrMaterial('concrete', quality, { color: '#8d90a8', roughness: 1, normalScale: 1.1, repeat: [roof.w / 5, roof.d / 5], envMapIntensity: 0.6 });
         return [side, side, roofMat, side, side, side];
       }),
-    [roofTex],
+    [quality],
   );
 
   return (
@@ -162,6 +174,12 @@ function Buildings() {
                 <boxGeometry args={[0.12, 0.08, roof.d]} />
                 <meshBasicMaterial color={roof.accent} toneMapped={false} />
               </mesh>
+            ))}
+            {/* corniche chanfreinée et pilastres : la tour n'est plus un simple pavé */}
+            <mesh material={ledgeMat} position={[roof.x, roof.top - 0.28, roof.z]} geometry={rbox(roof.w + 0.6, 0.4, roof.d + 0.6, 0.3)} castShadow receiveShadow />
+            <mesh material={ledgeMat} position={[roof.x, roof.top - 2.6, roof.z]} geometry={rbox(roof.w + 0.35, 0.3, roof.d + 0.35, 0.3)} />
+            {[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([sx, sz], k) => (
+              <mesh key={`c${k}`} material={ledgeMat} position={[roof.x + sx * (roof.w / 2), roof.top - 40.5, roof.z + sz * (roof.d / 2)]} geometry={rbox(0.9, 80, 0.9, 0.3)} />
             ))}
             {/* Bandeau lumineux sous le toit */}
             <mesh position={[roof.x, roof.top - 1.2, roof.z]}>
@@ -217,15 +235,14 @@ function BuildingSigns({ roof, index }: { roof: Roof; index: number }) {
 
 function Bridges() {
   const bridges = useMemo(() => BRIDGES.map(([a, b]) => ({ ...bridgeGeometry(ROOFS[a], ROOFS[b]), color: ROOFS[a].accent })), []);
-  const deck = useMemo(() => new THREE.MeshStandardMaterial({ color: '#202436', metalness: 0.8, roughness: 0.3 }), []);
+  const quality = useSettings((st) => st.quality);
+  const deck = useMemo(() => pbrMaterial('plate', quality, { color: '#4a5070', metalness: 0.85, roughness: 1, repeat: [1, 6] }), [quality]);
   return (
     <>
       {bridges.map((br, i) => (
         <group key={i}>
           <group position={br.mid} quaternion={br.quat}>
-            <mesh material={deck} receiveShadow castShadow>
-              <boxGeometry args={[3, 0.3, br.length]} />
-            </mesh>
+            <mesh material={deck} receiveShadow castShadow geometry={rbox(3, 0.3, br.length, 0.25)} />
             {/* bords néon + rambardes basses (visuelles : on peut tomber) */}
             {[-1.5, 1.5].map((x) => (
               <group key={x}>
@@ -233,10 +250,16 @@ function Bridges() {
                   <boxGeometry args={[0.06, 0.04, br.length]} />
                   <meshBasicMaterial color={br.color} toneMapped={false} />
                 </mesh>
-                <mesh position={[x, 0.75, 0]}>
-                  <boxGeometry args={[0.05, 0.05, br.length]} />
+                <mesh position={[x, 0.75, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                  <cylinderGeometry args={[0.03, 0.03, br.length, 8]} />
                   <meshStandardMaterial color="#3a3f5c" metalness={0.9} roughness={0.2} />
                 </mesh>
+                {Array.from({ length: Math.max(2, Math.floor(br.length / 2.5)) }, (_, k) => (
+                  <mesh key={k} position={[x, 0.45, -br.length / 2 + 0.6 + (k * (br.length - 1.2)) / Math.max(1, Math.floor(br.length / 2.5) - 1)]}>
+                    <cylinderGeometry args={[0.025, 0.025, 0.6, 6]} />
+                    <meshStandardMaterial color="#3a3f5c" metalness={0.9} roughness={0.2} />
+                  </mesh>
+                ))}
               </group>
             ))}
             {/* poutre sous la passerelle : s'arrête 1,5 m avant les façades */}
@@ -254,9 +277,9 @@ function Bridges() {
 
 function Props() {
   const mats = useMemo(() => ({
-    metal: new THREE.MeshStandardMaterial({ color: '#2a2f45', metalness: 0.8, roughness: 0.35 }),
+    metal: pbrMaterial('metal', useSettings.getState().quality, { color: '#5a6080', metalness: 0.8, roughness: 1 }),
     dark: new THREE.MeshStandardMaterial({ color: '#141725', metalness: 0.6, roughness: 0.6 }),
-    crate: new THREE.MeshStandardMaterial({ color: '#3b2a4f', metalness: 0.4, roughness: 0.5 }),
+    crate: pbrMaterial('metal', useSettings.getState().quality, { color: '#6a4a8a', metalness: 0.5, roughness: 1 }),
   }), []);
 
   return (
@@ -271,7 +294,8 @@ function Props() {
           case 'crate':
             return (
               <group key={i} position={[x, y, z]} rotation={[0, rot, 0]}>
-                <mesh material={mats.crate} position={[0, 0.6, 0]} castShadow receiveShadow><boxGeometry args={[2.2, 1.2, 1.4]} /></mesh>
+                <mesh material={mats.crate} position={[0, 0.6, 0]} castShadow receiveShadow geometry={rbox(2.2, 1.2, 1.4, 0.06)} />
+                {[-0.75, 0, 0.75].map((px) => <mesh key={px} material={mats.dark} position={[px, 0.6, 0]} geometry={rbox(0.12, 1.24, 1.44, 0.3)} />)}
                 <mesh position={[0, 1.21, 0]}><boxGeometry args={[2.2, 0.02, 0.1]} /><meshBasicMaterial color={accent} toneMapped={false} /></mesh>
                 <CuboidCollider args={[1.1, 0.6, 0.7]} position={[0, 0.6, 0]} />
               </group>
@@ -279,7 +303,9 @@ function Props() {
           case 'ac':
             return (
               <group key={i} position={[x, y, z]} rotation={[0, rot, 0]}>
-                <mesh material={mats.metal} position={[0, 0.8, 0]} castShadow receiveShadow><boxGeometry args={[2.6, 1.6, 2]} /></mesh>
+                <mesh material={mats.metal} position={[0, 0.8, 0]} castShadow receiveShadow geometry={rbox(2.6, 1.6, 2, 0.06)} />
+                {Array.from({ length: 9 }, (_, k) => <mesh key={k} material={mats.dark} position={[-1.1 + k * 0.275, 0.75, 1.01]} geometry={rbox(0.05, 1.1, 0.06, 0.3)} />)}
+                <mesh material={mats.dark} position={[0, 1.66, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.72, 0.06, 8, 24]} /></mesh>
                 <mesh material={mats.dark} position={[0, 1.61, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.7, 16]} /></mesh>
                 <CuboidCollider args={[1.3, 0.8, 1]} position={[0, 0.8, 0]} />
               </group>
@@ -508,7 +534,7 @@ export default function NeoTokyo({ quality }: { quality: Quality }) {
       ))}
 
       <RigidBody type="fixed" colliders={false} friction={0.2}>
-        <Buildings />
+        <Buildings quality={quality} />
         <Bridges />
         <Props />
       </RigidBody>
@@ -517,6 +543,7 @@ export default function NeoTokyo({ quality }: { quality: Quality }) {
       <FlyingTraffic count={Math.round(50 * mult)} />
       <Rain count={Math.round(3000 * mult)} />
       <Skyline />
+      <SkyDome p={TOKYO_SKY} />
     </>
   );
 }

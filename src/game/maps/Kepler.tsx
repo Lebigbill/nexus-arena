@@ -4,13 +4,16 @@ import { CuboidCollider, RigidBody } from '@react-three/rapier';
 import { useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { Quality } from '@/store/settings';
+import { useSettings } from '@/store/settings';
+import { pbrMaterial } from '../pbr';
+import { bevelBox, pipeGeometry, rbox } from '../shapes';
+
 import { entities } from '../combat/entities';
 import { applyDamage } from '../combat/damage';
 import { fx } from '../combat/fx';
 import { simulationFrozen } from '../CombatSystem';
 import { LOCAL_ID } from '../Player';
 import { matchRules, setHazard } from '../modes/rules';
-import { floorGridTexture, hullPanelTexture } from '../textures';
 import { Blocks, buildMinimap, buildNav, hash, type Block } from './kit';
 import type { MapLayout, Vec3 } from './types';
 
@@ -139,23 +142,49 @@ const PROPS: [number, number, number, number, number][] = [
 ];
 
 function Walls({ quality }: { quality: Quality }) {
-  const hull = useMemo(() => {
-    const t = hullPanelTexture().clone();
-    t.needsUpdate = true;
-    t.repeat.set(1, 1);
-    return new THREE.MeshStandardMaterial({ map: t, color: '#c3cad8', metalness: 0.35, roughness: 0.55 });
-  }, []);
+  const hull = useMemo(() => pbrMaterial('metal', quality, { color: '#b9c2d4', metalness: 0.75, roughness: 1, envMapIntensity: 1.3 }), [quality]);
+  const pipeMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#7a8296', metalness: 0.9, roughness: 0.3 }), []);
+  const bracket = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a3040', metalness: 0.8, roughness: 0.5 }), []);
   const glass = useMemo(() => new THREE.MeshPhysicalMaterial({
-    color: '#9fe8ff', transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.1, depthWrite: false,
+    color: '#9fe8ff', transparent: true, opacity: 0.12, roughness: 0.02, metalness: 0.1, depthWrite: false, clearcoat: 1, envMapIntensity: 2,
   }), []);
+  const geos = useMemo(() => SEGMENTS.map((sg) => bevelBox(sg.size[0], sg.size[1], sg.size[2], 0.06, { x: sg.pos[0], y: sg.pos[1], z: sg.pos[2] }, 3)), []);
+  // canalisations le long du haut des murs pleins (purement visuelles, au-dessus des têtes)
+  const pipes = useMemo(() => {
+    const out: { geo: THREE.BufferGeometry; brackets: Vec3[] }[] = [];
+    SEGMENTS.forEach((sg, i) => {
+      if (sg.glass || sg.size[1] < 3.5) return;
+      const along = sg.size[0] > sg.size[2] ? 'x' : 'z';
+      const len = along === 'x' ? sg.size[0] : sg.size[2];
+      if (len < 3) return;
+      const top = sg.pos[1] + sg.size[1] / 2 - 0.55;
+      const thick = along === 'x' ? sg.size[2] : sg.size[0];
+      for (const side of [-1, 1]) {
+        for (const [k, dy, r] of [[0, 0, 0.09], [1, -0.28, 0.05]] as const) {
+          const off = side * (thick / 2 + 0.16 + k * 0.05);
+          const a: [number, number, number] = along === 'x' ? [sg.pos[0] - len / 2 + 0.3, top + dy, sg.pos[2] + off] : [sg.pos[0] + off, top + dy, sg.pos[2] - len / 2 + 0.3];
+          const b2: [number, number, number] = along === 'x' ? [sg.pos[0] + len / 2 - 0.3, top + dy, sg.pos[2] + off] : [sg.pos[0] + off, top + dy, sg.pos[2] + len / 2 - 0.3];
+          const brackets: Vec3[] = [];
+          if (k === 0) for (let t = 0.15; t < 1; t += 2.5 / len) brackets.push([a[0] + (b2[0] - a[0]) * t, top - 0.12, a[2] + (b2[2] - a[2]) * t]);
+          out.push({ geo: pipeGeometry([a, b2], r, 8), brackets });
+        }
+      }
+      void i;
+    });
+    return out;
+  }, []);
   return (
     <>
-      {SEGMENTS.map((s, i) => (
-        <group key={i} position={s.pos}>
-          <CuboidCollider args={[s.size[0] / 2, s.size[1] / 2, s.size[2] / 2]} />
-          <mesh material={s.glass ? glass : hull} castShadow={!s.glass && quality === 'high'} receiveShadow={!s.glass}>
-            <boxGeometry args={s.size} />
-          </mesh>
+      {SEGMENTS.map((sg, i) => (
+        <group key={i}>
+          <CuboidCollider args={[sg.size[0] / 2, sg.size[1] / 2, sg.size[2] / 2]} position={sg.pos} />
+          <mesh material={sg.glass ? glass : hull} geometry={geos[i]} position={sg.pos} castShadow={!sg.glass && quality === 'high'} receiveShadow={!sg.glass} />
+        </group>
+      ))}
+      {quality !== 'low' && pipes.map((pp, i) => (
+        <group key={`p${i}`}>
+          <mesh geometry={pp.geo} material={pipeMat} />
+          {pp.brackets.map((b2, k) => <mesh key={k} material={bracket} position={b2} geometry={rbox(0.14, 0.42, 0.14)} />)}
         </group>
       ))}
     </>
@@ -198,13 +227,15 @@ function Ceilings() {
 }
 
 function Props() {
-  const mat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3a4258', metalness: 0.7, roughness: 0.35 }), []);
+  const quality = useSettings((st) => st.quality);
+  const mat = useMemo(() => pbrMaterial('metal', quality, { color: '#6a7590', metalness: 0.8, roughness: 1 }), [quality]);
+  const geos = useMemo(() => PROPS.map(([x, z, w, d, h]) => bevelBox(w, h, d, 0.08, { x, y: h / 2, z }, 2)), []);
   return (
     <>
       {PROPS.map(([x, z, w, d, h], i) => (
         <group key={i} position={[x, h / 2, z]}>
           <CuboidCollider args={[w / 2, h / 2, d / 2]} />
-          <mesh material={mat} castShadow receiveShadow><boxGeometry args={[w, h, d]} /></mesh>
+          <mesh material={mat} castShadow receiveShadow geometry={geos[i]} />
           <mesh position={[0, h / 2 + 0.01, 0]}>
             <boxGeometry args={[w * 0.7, 0.03, d * 0.7]} />
             <meshBasicMaterial color={i === 4 ? '#00f0ff' : hash(i) > 0.5 ? '#00f0ff' : '#ff9d00'} toneMapped={false} transparent opacity={0.8} />
@@ -359,12 +390,7 @@ function Exterior() {
 }
 
 export default function Kepler({ quality }: { quality: Quality }) {
-  const floorMat = useMemo(() => {
-    const t = floorGridTexture().clone();
-    t.needsUpdate = true;
-    t.repeat.set(4, 4);
-    return new THREE.MeshStandardMaterial({ map: t, color: '#b8c0d8', metalness: 0.6, roughness: 0.4 });
-  }, []);
+  const floorMat = useMemo(() => pbrMaterial('plate', quality, { color: '#a9b2c6', metalness: 0.75, roughness: 1, envMapIntensity: 1.2 }), [quality]);
   return (
     <>
       <color attach="background" args={[KEPLER_LAYOUT.background]} />
@@ -376,7 +402,7 @@ export default function Kepler({ quality }: { quality: Quality }) {
         <pointLight key={i} position={[b.x, ROOM_H - 1, b.z]} color={i === 0 ? '#e6f6ff' : b.accent} intensity={50} distance={22} decay={2} />
       ))}
       <RigidBody type="fixed" colliders={false} friction={0.2}>
-        <Blocks blocks={BLOCKS} material={floorMat} castShadow={false} />
+        <Blocks blocks={BLOCKS} material={floorMat} castShadow={false} radius={0.08} tile={3} />
         <Walls quality={quality} />
         <Props />
       </RigidBody>
